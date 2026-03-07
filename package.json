@@ -1,10 +1,13 @@
 {
   "name": "minecraft-clone",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
+  "type": "module",
   "description": "Autonomous voxel sandbox prototype in pure JavaScript",
   "scripts": {
     "start": "python3 -m http.server 4173",
-    "serve": "python3 -m http.server 4173"
+    "serve": "python3 -m http.server 4173",
+    "test": "node --test tests/*.test.mjs",
+    "bench": "node scripts/bench-world.mjs"
   }
 }

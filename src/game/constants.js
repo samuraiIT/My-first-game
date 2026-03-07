@@ -1,0 +1,65 @@
+export const GAME_TITLE = "VoxelCraft Prototype";
+
+export const WORLD = {
+  sizeX: 96,
+  sizeY: 48,
+  sizeZ: 96,
+  waterLevel: 14,
+  maxRayDistance: 110,
+  seed: 934201,
+};
+
+export const BLOCK = {
+  AIR: 0,
+  GRASS: 1,
+  DIRT: 2,
+  STONE: 3,
+  WOOD: 4,
+  LEAVES: 5,
+  SAND: 6,
+  WATER: 7,
+};
+
+export const BLOCK_DEF = {
+  [BLOCK.AIR]: { name: "Воздух", color: [0, 0, 0], solid: false, placeable: false },
+  [BLOCK.GRASS]: { name: "Трава", color: [88, 168, 66], solid: true, placeable: true },
+  [BLOCK.DIRT]: { name: "Земля", color: [134, 96, 66], solid: true, placeable: true },
+  [BLOCK.STONE]: { name: "Камень", color: [116, 118, 124], solid: true, placeable: true },
+  [BLOCK.WOOD]: { name: "Дерево", color: [146, 106, 62], solid: true, placeable: true },
+  [BLOCK.LEAVES]: { name: "Листва", color: [76, 134, 72], solid: true, placeable: true },
+  [BLOCK.SAND]: { name: "Песок", color: [198, 184, 118], solid: true, placeable: true },
+  [BLOCK.WATER]: { name: "Вода", color: [74, 128, 192], solid: false, placeable: true },
+};
+
+export const HOTBAR_BLOCKS = [
+  BLOCK.GRASS,
+  BLOCK.DIRT,
+  BLOCK.STONE,
+  BLOCK.WOOD,
+  BLOCK.LEAVES,
+  BLOCK.SAND,
+  BLOCK.WATER,
+];
+
+export const STORAGE_KEYS = {
+  patches: "voxelcraft_patches_v1",
+  player: "voxelcraft_player_v1",
+};
+
+export const PLAYER = {
+  radius: 0.32,
+  height: 1.8,
+  eyeHeight: 1.62,
+  gravity: -24,
+  jumpVel: 8.8,
+  speed: 4.7,
+  sprintSpeed: 7.1,
+  airControl: 0.22,
+  friction: 13,
+};
+
+export const RENDER = {
+  internalWidth: 240,
+  internalHeight: 135,
+  fovDeg: 73,
+};
