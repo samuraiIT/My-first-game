@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VoxelCraft Prototype</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="gameCanvas" width="1280" height="720" aria-label="Voxel game canvas"></canvas>
+
+      <section id="hud" aria-live="polite">
+        <div id="topBar">
+          <p id="statusText">Нажми на экран для захвата мыши</p>
+          <p id="hintText">WASD: ходьба | Space: прыжок | Shift: бег | ЛКМ: ломать | ПКМ: ставить | 1-7: выбор блока</p>
+        </div>
+
+        <div id="crosshair" aria-hidden="true"></div>
+
+        <div id="targetInfo">Блок: ---</div>
+
+        <div id="hotbar" aria-label="Панель блоков"></div>
+      </section>
+    </main>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

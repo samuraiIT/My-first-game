@@ -1,0 +1,170 @@
+:root {
+  --bg-top: #9ad8ff;
+  --bg-bottom: #d7f4ff;
+  --hud-bg: rgba(0, 0, 0, 0.45);
+  --hud-border: rgba(255, 255, 255, 0.25);
+  --text: #f5f9ff;
+  --accent: #ffd866;
+  --slot-size: 56px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: linear-gradient(var(--bg-top), var(--bg-bottom));
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#gameCanvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  display: block;
+  cursor: crosshair;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: var(--text);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+#topBar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-width: min(96vw, 900px);
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-bg);
+}
+
+#statusText,
+#hintText {
+  margin: 0;
+  line-height: 1.35;
+}
+
+#hintText {
+  margin-top: 4px;
+  font-size: 0.86rem;
+  opacity: 0.95;
+}
+
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  margin-top: -10px;
+}
+
+#crosshair::before,
+#crosshair::after {
+  content: "";
+  position: absolute;
+  background: #ffffff;
+  opacity: 0.95;
+}
+
+#crosshair::before {
+  left: 9px;
+  top: 0;
+  width: 2px;
+  height: 20px;
+}
+
+#crosshair::after {
+  left: 0;
+  top: 9px;
+  width: 20px;
+  height: 2px;
+}
+
+#targetInfo {
+  position: absolute;
+  left: 50%;
+  bottom: 102px;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hud-border);
+  background: rgba(0, 0, 0, 0.38);
+  font-size: 0.92rem;
+}
+
+#hotbar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+}
+
+.hotbar-slot {
+  width: var(--slot-size);
+  height: var(--slot-size);
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.hotbar-slot.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 216, 102, 0.5);
+}
+
+.hotbar-color {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  margin-bottom: 5px;
+}
+
+@media (max-width: 760px) {
+  :root {
+    --slot-size: 50px;
+  }
+
+  #topBar {
+    left: 8px;
+    right: 8px;
+    max-width: none;
+    padding: 8px 10px;
+  }
+
+  #hintText {
+    font-size: 0.78rem;
+  }
+
+  #targetInfo {
+    bottom: 92px;
+    font-size: 0.84rem;
+  }
+}
