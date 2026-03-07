@@ -46,6 +46,26 @@ export function parsePlayerState(raw) {
   }
 }
 
+export function parseInventoryObject(raw) {
+  if (!raw) return {};
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+
+    const out = {};
+    for (const [itemId, count] of Object.entries(parsed)) {
+      const qty = Number(count);
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      out[itemId] = Math.floor(qty);
+    }
+
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 export function loadPatchObject(storage = globalThis.localStorage, key = STORAGE_KEYS.patches) {
   if (!hasStorage(storage)) return {};
   return parsePatchObject(storage.getItem(key));
@@ -64,4 +84,14 @@ export function loadPlayerState(storage = globalThis.localStorage, key = STORAGE
 export function savePlayerState(playerState, storage = globalThis.localStorage, key = STORAGE_KEYS.player) {
   if (!hasStorage(storage)) return;
   storage.setItem(key, JSON.stringify(playerState));
+}
+
+export function loadInventoryObject(storage = globalThis.localStorage, key = STORAGE_KEYS.inventory) {
+  if (!hasStorage(storage)) return {};
+  return parseInventoryObject(storage.getItem(key));
+}
+
+export function saveInventoryObject(inventoryObject, storage = globalThis.localStorage, key = STORAGE_KEYS.inventory) {
+  if (!hasStorage(storage)) return;
+  storage.setItem(key, JSON.stringify(inventoryObject));
 }

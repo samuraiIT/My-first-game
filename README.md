@@ -1,6 +1,13 @@
 # VoxelCraft Prototype
 
-Minecraft-подобный вертикальный срез (Stage 1): мир, движение, блоки, сохранение.
+Minecraft-подобный прототип, Stage 2+:
+
+- Chunked world format
+- Chunk mesh rendering via WebGL
+- Greedy meshing for chunk surfaces
+- Authoritative simulation (worker mode + local fallback)
+- Modular inventory and crafting
+- Snapshot interpolation on client
 
 ## Запуск
 
@@ -20,21 +27,31 @@ npm run start
 - `Shift` - бег
 - ЛКМ - ломать блок
 - ПКМ - ставить блок
-- `1..7` - выбор блока
+- `1..8` - выбор блока в хотбаре
+- `Z` - крафт: доски из дерева
+- `X` - крафт: камень из земли
+- `C` - крафт: песок из камня
 
 ## Скрипты
 
 - `npm run start` - статический сервер
-- `npm run test` - unit/integration тесты ядра
-- `npm run bench` - бенч генерации мира и raycast
+- `npm run test` - unit/integration тесты
+- `npm run bench` - бенч генерации/мешинга/raycast/server tick
 
 ## Структура
 
-- `src/game/constants.js` - константы
-- `src/game/world.js` - мир/генерация/патчи
+- `src/game/constants.js` - игровые константы
+- `src/game/world.js` - chunk data format, генерация, меши чанков
 - `src/game/raycast.js` - DDA raycast
-- `src/game/storage.js` - сохранения
-- `src/game/game.js` - рендер, физика, input, loop
-- `tests/*` - тесты ядра
+- `src/game/webglRenderer.js` - WebGL renderer
+- `src/game/serverConnection.js` - worker/local transport layer
+- `src/game/storage.js` - persistence helpers
+- `src/game/game.js` - клиентский runtime
+- `src/server/simulation.js` - authoritative simulation
+- `src/server/serverWorker.js` - worker runtime
+- `src/server/inventory.js` - inventory model
+- `src/server/crafting.js` - crafting recipes
+- `tests/*` - тесты
 - `scripts/bench-world.mjs` - бенчмарки
-- `docs/stage-1-architecture.md` - архитектура этапа
+- `docs/stage-1-architecture.md` - архитектура stage 1
+- `docs/stage-2-architecture.md` - архитектура stage 2

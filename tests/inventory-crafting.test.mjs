@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { BLOCK } from "../src/game/constants.js";
+import { craftRecipe } from "../src/server/crafting.js";
+import { createInventory } from "../src/server/inventory.js";
+
+test("inventory add/remove/has flow", () => {
+  const inventory = createInventory();
+  inventory.add(BLOCK.WOOD, 3);
+
+  assert.equal(inventory.has(BLOCK.WOOD, 2), true);
+  assert.equal(inventory.remove(BLOCK.WOOD, 2), true);
+  assert.equal(inventory.count(BLOCK.WOOD), 1);
+});
+
+test("crafting consumes ingredients and produces outputs", () => {
+  const inventory = createInventory({ [BLOCK.WOOD]: 2 });
+
+  const result = craftRecipe(inventory, "planks_from_wood");
+
+  assert.equal(result.ok, true);
+  assert.equal(inventory.count(BLOCK.WOOD), 1);
+  assert.equal(inventory.count(BLOCK.PLANK), 4);
+});
+
+test("crafting fails when resources are missing", () => {
+  const inventory = createInventory({ [BLOCK.WOOD]: 0 });
+  const result = craftRecipe(inventory, "planks_from_wood");
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "not_enough_items");
+});

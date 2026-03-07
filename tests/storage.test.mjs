@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parsePatchObject, parsePlayerState } from "../src/game/storage.js";
+import { parseInventoryObject, parsePatchObject, parsePlayerState } from "../src/game/storage.js";
 
 test("parsePatchObject removes invalid entries", () => {
   const raw = JSON.stringify({
@@ -26,4 +26,9 @@ test("parsePlayerState returns null for invalid payload", () => {
 test("parsePlayerState parses valid payload", () => {
   const valid = JSON.stringify({ x: 10, y: 20, z: 30, yaw: 1.5, pitch: -0.2 });
   assert.deepEqual(parsePlayerState(valid), { x: 10, y: 20, z: 30, yaw: 1.5, pitch: -0.2 });
+});
+
+test("parseInventoryObject strips invalid item counts", () => {
+  const raw = JSON.stringify({ "1": 10, "2": "bad", "3": -2, "4": 2.9 });
+  assert.deepEqual(parseInventoryObject(raw), { "1": 10, "4": 2 });
 });

@@ -7,6 +7,7 @@ export const WORLD = {
   waterLevel: 14,
   maxRayDistance: 110,
   seed: 934201,
+  chunkSize: 16,
 };
 
 export const BLOCK = {
@@ -18,17 +19,19 @@ export const BLOCK = {
   LEAVES: 5,
   SAND: 6,
   WATER: 7,
+  PLANK: 8,
 };
 
 export const BLOCK_DEF = {
-  [BLOCK.AIR]: { name: "Воздух", color: [0, 0, 0], solid: false, placeable: false },
-  [BLOCK.GRASS]: { name: "Трава", color: [88, 168, 66], solid: true, placeable: true },
-  [BLOCK.DIRT]: { name: "Земля", color: [134, 96, 66], solid: true, placeable: true },
-  [BLOCK.STONE]: { name: "Камень", color: [116, 118, 124], solid: true, placeable: true },
-  [BLOCK.WOOD]: { name: "Дерево", color: [146, 106, 62], solid: true, placeable: true },
-  [BLOCK.LEAVES]: { name: "Листва", color: [76, 134, 72], solid: true, placeable: true },
-  [BLOCK.SAND]: { name: "Песок", color: [198, 184, 118], solid: true, placeable: true },
-  [BLOCK.WATER]: { name: "Вода", color: [74, 128, 192], solid: false, placeable: true },
+  [BLOCK.AIR]: { name: "Воздух", color: [0, 0, 0], solid: false, placeable: false, drop: null },
+  [BLOCK.GRASS]: { name: "Трава", color: [88, 168, 66], solid: true, placeable: true, drop: BLOCK.GRASS },
+  [BLOCK.DIRT]: { name: "Земля", color: [134, 96, 66], solid: true, placeable: true, drop: BLOCK.DIRT },
+  [BLOCK.STONE]: { name: "Камень", color: [116, 118, 124], solid: true, placeable: true, drop: BLOCK.STONE },
+  [BLOCK.WOOD]: { name: "Дерево", color: [146, 106, 62], solid: true, placeable: true, drop: BLOCK.WOOD },
+  [BLOCK.LEAVES]: { name: "Листва", color: [76, 134, 72], solid: true, placeable: true, drop: BLOCK.LEAVES },
+  [BLOCK.SAND]: { name: "Песок", color: [198, 184, 118], solid: true, placeable: true, drop: BLOCK.SAND },
+  [BLOCK.WATER]: { name: "Вода", color: [74, 128, 192], solid: false, placeable: true, drop: BLOCK.WATER },
+  [BLOCK.PLANK]: { name: "Доски", color: [170, 130, 85], solid: true, placeable: true, drop: BLOCK.PLANK },
 };
 
 export const HOTBAR_BLOCKS = [
@@ -36,14 +39,16 @@ export const HOTBAR_BLOCKS = [
   BLOCK.DIRT,
   BLOCK.STONE,
   BLOCK.WOOD,
+  BLOCK.PLANK,
   BLOCK.LEAVES,
   BLOCK.SAND,
   BLOCK.WATER,
 ];
 
 export const STORAGE_KEYS = {
-  patches: "voxelcraft_patches_v1",
-  player: "voxelcraft_player_v1",
+  patches: "voxelcraft_patches_v2",
+  player: "voxelcraft_player_v2",
+  inventory: "voxelcraft_inventory_v2",
 };
 
 export const PLAYER = {
@@ -59,7 +64,8 @@ export const PLAYER = {
 };
 
 export const RENDER = {
-  internalWidth: 240,
-  internalHeight: 135,
   fovDeg: 73,
+  near: 0.05,
+  far: 240,
+  chunkViewDistance: 4,
 };

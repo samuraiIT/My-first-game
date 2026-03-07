@@ -1,0 +1,64 @@
+# Stage 2 Architecture
+
+## Что сделано в Stage 2
+
+- Убран CPU per-pixel raycasting из рендера: теперь WebGL + чанковые меши.
+- Введена authoritative simulation модель: клиент не мутирует мир напрямую.
+- Добавлен транспортный слой `serverConnection` с двумя режимами:
+  - `worker` (предпочтительный): сервер в Web Worker
+  - `local` (fallback): сервер в том же потоке
+- Инвентарь и крафт выделены в отдельные серверные модули.
+- Добавлена snapshot interpolation на клиенте для плавности движения.
+
+## Компоненты
+
+### Мир и чанки
+
+- `src/game/world.js`
+- Chunk size: `16`
+- Greedy meshing (слияние граней одинакового блока) + only-visible faces
+- Dirty chunks + mesh cache versions
+- `drainChangedMeshes()` для передачи измененных мешей клиенту
+
+### Сервер симуляции
+
+- `src/server/simulation.js`
+- Владение сервером:
+  - физика игрока,
+  - break/place,
+  - target validation raycast,
+  - инвентарь,
+  - крафт,
+  - persistence dump/save.
+
+### Worker-слой
+
+- `src/server/serverWorker.js`
+- Протокол сообщений:
+  - `init` (с загрузкой persistence),
+  - `frame` (snapshot + meshUpdates),
+  - `input` / `look` / `select` / `craft`,
+  - `flush` / `persist`.
+
+### Клиентский runtime
+
+- `src/game/game.js`
+- `src/game/serverConnection.js`
+- Клиент:
+  - отправляет input/look/select/craft,
+  - получает snapshot + mesh updates,
+  - интерполирует камеру,
+  - рендерит WebGL.
+
+## Поток кадра
+
+1. Клиент отправляет input/look в connection.
+2. Authoritative server делает tick.
+3. Сервер отправляет `snapshot + meshUpdates`.
+4. Клиент применяет mesh updates и рендерит интерполированное состояние.
+
+## Остаточные ограничения
+
+- Сетевой мультиплеер пока не добавлен (есть подготовленная модель транспорта).
+- Persistence в worker-режиме идет через transport (flush/persist), не через прямой `localStorage` внутри worker.
+- Нет delta-compression snapshots и rollback/reconciliation клиентского предсказания.

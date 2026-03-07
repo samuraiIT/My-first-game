@@ -8,12 +8,16 @@
   </head>
   <body>
     <main id="app">
-      <canvas id="gameCanvas" width="1280" height="720" aria-label="Voxel game canvas"></canvas>
+      <canvas id="gameCanvas" aria-label="Voxel game canvas"></canvas>
 
       <section id="hud" aria-live="polite">
         <div id="topBar">
           <p id="statusText">Нажми на экран для захвата мыши</p>
-          <p id="hintText">WASD: ходьба | Space: прыжок | Shift: бег | ЛКМ: ломать | ПКМ: ставить | 1-7: выбор блока</p>
+          <p id="hintText">
+            WASD: ходьба | Space: прыжок | Shift: бег | ЛКМ: ломать | ПКМ: ставить | 1-8: блок | Z/X/C: крафт
+          </p>
+          <p id="inventoryText">Инвентарь: ...</p>
+          <p id="craftText">Крафт: Z доски, X камень, C песок</p>
         </div>
 
         <div id="crosshair" aria-hidden="true"></div>

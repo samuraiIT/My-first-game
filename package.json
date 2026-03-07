@@ -1,9 +1,9 @@
 {
   "name": "minecraft-clone",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Autonomous voxel sandbox prototype in pure JavaScript",
+  "description": "Voxel sandbox prototype with chunk meshing and local authoritative simulation",
   "scripts": {
     "start": "python3 -m http.server 4173",
     "serve": "python3 -m http.server 4173",

@@ -1,0 +1,67 @@
+import { BLOCK, BLOCK_DEF } from "../game/constants.js";
+
+export const CRAFTING_RECIPES = {
+  planks_from_wood: {
+    id: "planks_from_wood",
+    name: "Доски из дерева",
+    in: { [BLOCK.WOOD]: 1 },
+    out: { [BLOCK.PLANK]: 4 },
+  },
+  stone_from_dirt: {
+    id: "stone_from_dirt",
+    name: "Камень из земли",
+    in: { [BLOCK.DIRT]: 2 },
+    out: { [BLOCK.STONE]: 1 },
+  },
+  sand_from_stone: {
+    id: "sand_from_stone",
+    name: "Песок из камня",
+    in: { [BLOCK.STONE]: 1 },
+    out: { [BLOCK.SAND]: 1 },
+  },
+};
+
+export function getRecipeList() {
+  return Object.values(CRAFTING_RECIPES).map((recipe) => ({
+    id: recipe.id,
+    name: recipe.name,
+    in: Object.entries(recipe.in)
+      .map(([itemId, qty]) => `${BLOCK_DEF[Number(itemId)]?.name ?? itemId} x${qty}`)
+      .join(", "),
+    out: Object.entries(recipe.out)
+      .map(([itemId, qty]) => `${BLOCK_DEF[Number(itemId)]?.name ?? itemId} x${qty}`)
+      .join(", "),
+  }));
+}
+
+export function canCraft(inventory, recipeId) {
+  const recipe = CRAFTING_RECIPES[recipeId];
+  if (!recipe) return false;
+
+  for (const [itemId, qty] of Object.entries(recipe.in)) {
+    if (!inventory.has(Number(itemId), qty)) return false;
+  }
+
+  return true;
+}
+
+export function craftRecipe(inventory, recipeId) {
+  const recipe = CRAFTING_RECIPES[recipeId];
+  if (!recipe) {
+    return { ok: false, reason: "recipe_not_found" };
+  }
+
+  if (!canCraft(inventory, recipeId)) {
+    return { ok: false, reason: "not_enough_items" };
+  }
+
+  for (const [itemId, qty] of Object.entries(recipe.in)) {
+    inventory.remove(Number(itemId), qty);
+  }
+
+  for (const [itemId, qty] of Object.entries(recipe.out)) {
+    inventory.add(Number(itemId), qty);
+  }
+
+  return { ok: true, recipe };
+}

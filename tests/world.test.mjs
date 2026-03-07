@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { BLOCK, WORLD } from "../src/game/constants.js";
 import { createWorldState } from "../src/game/world.js";
 
-test("world generation creates expected volume", () => {
+test("world generation initializes chunk grid", () => {
   const world = createWorldState();
   world.generate();
 
-  assert.equal(world.data.length, WORLD.sizeX * WORLD.sizeY * WORLD.sizeZ);
-  assert.notEqual(world.getBlock(10, 10, 10), undefined);
+  assert.equal(world.totalChunks, world.chunkCountX * world.chunkCountY * world.chunkCountZ);
+  assert.equal(world.chunkSize, WORLD.chunkSize);
+  assert.equal(world.getBlock(10, 10, 10) !== undefined, true);
 });
 
 test("terrain height is deterministic for same seed", () => {
@@ -28,7 +29,7 @@ test("terrain height is deterministic for same seed", () => {
   }
 });
 
-test("patch export/import roundtrip", () => {
+test("patch export/import roundtrip with chunks", () => {
   const world = createWorldState();
   world.generate();
 
@@ -43,6 +44,35 @@ test("patch export/import roundtrip", () => {
 
   assert.equal(world2.getBlock(11, 20, 11), BLOCK.AIR);
   assert.equal(world2.getBlock(12, 20, 11), BLOCK.STONE);
+});
+
+test("chunk meshes are generated for visible surfaces", () => {
+  const world = createWorldState();
+  world.generate();
+
+  const rebuilt = world.rebuildAllChunkMeshes();
+  assert.equal(rebuilt > 0, true);
+
+  const mesh = world.getChunkMesh(0);
+  assert.equal(mesh.vertexCount >= 0, true);
+});
+
+test("greedy meshing collapses a full chunk to 6 quads", () => {
+  const world = createWorldState({ sizeX: 16, sizeY: 16, sizeZ: 16, chunkSize: 16 });
+
+  for (let x = 0; x < 16; x += 1) {
+    for (let y = 0; y < 16; y += 1) {
+      for (let z = 0; z < 16; z += 1) {
+        world.setBlock(x, y, z, BLOCK.STONE, false);
+      }
+    }
+  }
+
+  world.rebuildAllChunkMeshes();
+  const mesh = world.getChunkMesh(0);
+
+  // 6 quads -> 12 triangles -> 36 vertices
+  assert.equal(mesh.vertexCount, 36);
 });
 
 test("findSpawn returns valid standable position", () => {
