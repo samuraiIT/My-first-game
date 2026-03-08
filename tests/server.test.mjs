@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { BLOCK, PLAYER, WORLD } from "../src/game/constants.js";
+import { BLOCK, ITEM, ITEM_DEF, PLAYER, WORLD } from "../src/game/constants.js";
 import { createLocalServer } from "../src/server/simulation.js";
 
 function createMemoryStorage() {
@@ -539,4 +539,83 @@ test("tool tiers affect block break speed (pickaxe faster than sword on stone)",
   assert.equal(withSword.target.breakHardness > 0, true);
   assert.equal(stillStoneAfterSword, BLOCK.STONE);
   assert.equal(afterPickaxe, BLOCK.AIR);
+});
+
+test("tool durability decreases and hostile kills grant loot/xp", () => {
+  const centerX = 18;
+  const centerY = 12;
+  const centerZ = 18;
+  const server = createTestServer({
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: {
+      maxCount: 1,
+      speed: 0.9,
+      aggroRadius: 9,
+      attackRadius: 1.5,
+      attackDamage: 1,
+      attackCooldown: 0.45,
+      attackWindup: 0.05,
+      playerHurtCooldown: 0.2,
+      spawnRadiusMin: 1.2,
+      spawnRadiusMax: 1.8,
+      spawnInterval: 0.05,
+      maxHealth: 4,
+      buildersEnabled: false,
+    },
+  });
+
+  for (let z = centerZ - 6; z <= centerZ + 6; z += 1) {
+    for (let x = centerX - 6; x <= centerX + 6; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  // Mine one easy block with wooden pickaxe to reduce durability.
+  const mineX = centerX;
+  const mineY = centerY + 1;
+  const mineZ = centerZ + 2;
+  server.world.setBlock(mineX, mineY, mineZ, BLOCK.GLASS, false);
+  server.setSelectedHotbar(0); // wooden pickaxe
+  server.setView(0, 0);
+  server.setInput({ breaking: true });
+  for (let i = 0; i < 24; i += 1) {
+    server.tick(0.05);
+  }
+  server.setInput({ breaking: false });
+  const afterMine = server.getSnapshot();
+
+  // Kill one forced hostile with sword.
+  server.setSelectedHotbar(2); // wooden sword
+  server.debugSpawnHostile({
+    x: centerX + 0.5,
+    y: centerY + 1,
+    z: centerZ + 1.45,
+    health: 4,
+  });
+  server.setView(0, 0);
+  for (let i = 0; i < 80; i += 1) {
+    server.setInput({ breaking: true });
+    server.tick(0.05);
+    if ((server.getSnapshot().player.xp ?? 0) >= 5) break;
+  }
+  server.setInput({ breaking: false });
+  const afterFight = server.getSnapshot();
+
+  const woodenPickDur = afterMine.player.toolDurability?.[ITEM.WOODEN_PICKAXE] ?? ITEM_DEF[ITEM.WOODEN_PICKAXE].durabilityMax;
+  const woodenSwordDur = afterFight.player.toolDurability?.[ITEM.WOODEN_SWORD] ?? ITEM_DEF[ITEM.WOODEN_SWORD].durabilityMax;
+
+  assert.equal(server.world.getBlock(mineX, mineY, mineZ), BLOCK.AIR);
+  assert.equal(woodenPickDur < ITEM_DEF[ITEM.WOODEN_PICKAXE].durabilityMax, true);
+  assert.equal((afterFight.player.xp ?? 0) >= 5 || (afterFight.player.xpLevel ?? 1) > 1, true);
+  assert.equal((afterFight.inventory[BLOCK.DIRT] ?? 0) >= 1, true);
+  assert.equal(woodenSwordDur < ITEM_DEF[ITEM.WOODEN_SWORD].durabilityMax, true);
 });

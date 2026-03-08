@@ -52,6 +52,32 @@ test("parsePlayerState keeps optional stamina and xp", () => {
   });
 });
 
+test("parsePlayerState keeps optional tool durability object", () => {
+  const valid = JSON.stringify({
+    x: 1,
+    y: 2,
+    z: 3,
+    yaw: 0,
+    pitch: 0,
+    toolDurability: {
+      1001: 55,
+      1002: "broken",
+      1003: 12,
+    },
+  });
+  assert.deepEqual(parsePlayerState(valid), {
+    x: 1,
+    y: 2,
+    z: 3,
+    yaw: 0,
+    pitch: 0,
+    toolDurability: {
+      1001: 55,
+      1003: 12,
+    },
+  });
+});
+
 test("parseInventoryObject strips invalid item counts", () => {
   const raw = JSON.stringify({ "1": 10, "2": "bad", "3": -2, "4": 2.9 });
   assert.deepEqual(parseInventoryObject(raw), { "1": 10, "4": 2 });

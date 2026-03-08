@@ -51,6 +51,17 @@ export function parsePlayerState(raw) {
     if (Number.isFinite(stamina)) out.stamina = stamina;
     if (Number.isFinite(xp)) out.xp = xp;
     if (Number.isFinite(xpLevel)) out.xpLevel = xpLevel;
+    if (parsed.toolDurability && typeof parsed.toolDurability === "object") {
+      const toolDurability = {};
+      for (const [itemId, value] of Object.entries(parsed.toolDurability)) {
+        const durability = Number(value);
+        if (!Number.isFinite(durability) || durability <= 0) continue;
+        toolDurability[itemId] = durability;
+      }
+      if (Object.keys(toolDurability).length > 0) {
+        out.toolDurability = toolDurability;
+      }
+    }
     return out;
   } catch {
     return null;

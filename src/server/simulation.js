@@ -175,6 +175,15 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
   }
 
+  const toolDurability = {};
+  if (savedPlayer?.toolDurability && typeof savedPlayer.toolDurability === "object") {
+    for (const [itemId, value] of Object.entries(savedPlayer.toolDurability)) {
+      const durability = Number(value);
+      if (!Number.isFinite(durability) || durability <= 0) continue;
+      toolDurability[itemId] = durability;
+    }
+  }
+
   const input = {
     forward: false,
     backward: false,
@@ -224,6 +233,60 @@ export function createLocalServer(optionsOrStorage = {}) {
   };
 
   const ATTACK_ACTION_COOLDOWN = 0.24;
+
+  function itemMaxDurability(itemId) {
+    return Math.max(0, Math.floor(ITEM_DEF[itemId]?.durabilityMax ?? 0));
+  }
+
+  function ensureToolDurability(itemId) {
+    const max = itemMaxDurability(itemId);
+    if (max <= 0) return 0;
+    if (!inventory.has(itemId, 1)) {
+      delete toolDurability[itemId];
+      return 0;
+    }
+    const current = Number(toolDurability[itemId]);
+    if (!Number.isFinite(current) || current <= 0) {
+      toolDurability[itemId] = max;
+      return max;
+    }
+    toolDurability[itemId] = clamp(Math.floor(current), 1, max);
+    return toolDurability[itemId];
+  }
+
+  function consumeToolDurability(itemId, amount = 1) {
+    const max = itemMaxDurability(itemId);
+    if (max <= 0 || !inventory.has(itemId, 1)) return false;
+
+    const current = ensureToolDurability(itemId);
+    if (current <= 0) return false;
+
+    const next = current - Math.max(1, Math.floor(amount));
+    if (next > 0) {
+      toolDurability[itemId] = next;
+      return false;
+    }
+
+    const removed = inventory.remove(itemId, 1);
+    if (!removed) return false;
+
+    if (inventory.has(itemId, 1)) {
+      toolDurability[itemId] = max;
+    } else {
+      delete toolDurability[itemId];
+      craftMessage = `${ITEM_DEF[itemId]?.name ?? "Инструмент"} сломан`;
+    }
+    return true;
+  }
+
+  function ensureToolDurabilityForInventory() {
+    for (const slot of HOTBAR_SLOTS) {
+      if (slot.kind !== "item") continue;
+      ensureToolDurability(slot.id);
+    }
+  }
+
+  ensureToolDurabilityForInventory();
 
   function random() {
     randomState = (randomState * 1664525 + 1013904223) >>> 0;
@@ -276,6 +339,32 @@ export function createLocalServer(optionsOrStorage = {}) {
       player.xpLevel += 1;
       threshold = player.xpLevel * 10;
     }
+  }
+
+  function grantMobLoot(mob) {
+    if (!mob) return [];
+    const drops = [];
+
+    const addDrop = (itemId, qty = 1) => {
+      const amount = Math.max(1, Math.floor(qty));
+      inventory.add(itemId, amount);
+      drops.push(`${BLOCK_DEF[itemId]?.name ?? ITEM_DEF[itemId]?.name ?? itemId} x${amount}`);
+    };
+
+    if (mob.kind === "hostile") {
+      if (random() < 0.62) addDrop(BLOCK.DIRT, 1);
+      if (random() < 0.36) addDrop(BLOCK.WOOD, 1);
+      if (mob.builder && random() < 0.75) addDrop(BLOCK.COBBLE, 2);
+      if (random() < 0.16) addDrop(BLOCK.TORCH, 1);
+      if (random() < 0.12) addDrop(BLOCK.SAND, 1);
+      if (drops.length === 0) addDrop(BLOCK.DIRT, 1);
+      return drops;
+    }
+
+    if (mob.kind === "cow" || mob.kind === "pig" || mob.kind === "sheep") {
+      if (random() < 0.65) addDrop(BLOCK.WOOD, 1);
+    }
+    return drops;
   }
 
   function isHeadUnderwater() {
@@ -459,6 +548,48 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
 
     return false;
+  }
+
+  function debugSpawnHostile(options = {}) {
+    const mx = clamp(Number.isFinite(options.x) ? options.x : player.x + 1.4, 2, WORLD.sizeX - 3);
+    const mz = clamp(Number.isFinite(options.z) ? options.z : player.z + 1.4, 2, WORLD.sizeZ - 3);
+    let surfaceY = Number.isFinite(options.y) ? Math.floor(options.y) - 1 : findWalkableSurfaceNearY(Math.floor(mx), Math.floor(mz), player.y - 1);
+    if (!Number.isFinite(surfaceY)) {
+      surfaceY = findWalkableSurfaceY(Math.floor(mx), Math.floor(mz));
+    }
+    if (!Number.isFinite(surfaceY)) return false;
+
+    const isBuilder = options.builder === true;
+    mobs.push({
+      id: nextMobId++,
+      kind: "hostile",
+      x: mx,
+      y: surfaceY + 1,
+      z: mz,
+      health: Number.isFinite(options.health) ? Math.max(1, Math.floor(options.health)) : mobConfig.maxHealth,
+      attackCooldown: 0.2,
+      attackCharge: 0,
+      stunTimer: 0,
+      alertTimer: 0,
+      air: mobConfig.maxAirSeconds,
+      drownTimer: 0,
+      builder: isBuilder,
+      buildCooldown: isBuilder ? Math.max(0.05, mobConfig.buildCooldownMin) : Infinity,
+      buildCount: 0,
+      buildCursor: 0,
+      buildAnchorX: Math.floor(mx),
+      buildAnchorZ: Math.floor(mz),
+      buildBaseY: surfaceY + 1,
+      buildFailStreak: 0,
+      assaultCursor: 0,
+      assaultOriginX: NaN,
+      assaultOriginZ: NaN,
+      assaultDirX: 0,
+      assaultDirZ: 0,
+      assaultBaseY: NaN,
+      assaultFailStreak: 0,
+    });
+    return true;
   }
 
   function passiveDimensions(kind) {
@@ -1283,7 +1414,7 @@ export function createLocalServer(optionsOrStorage = {}) {
 
   function selectedAttackDamage() {
     const slot = getSelectedSlot();
-    if (slot.kind !== "item") return 3;
+    if (slot.kind !== "item" || !inventory.has(slot.id, 1)) return 3;
     const def = ITEM_DEF[slot.id];
     if (!def) return 3;
     return Math.max(1, Math.floor(def.attackDamage ?? 3));
@@ -1294,9 +1425,10 @@ export function createLocalServer(optionsOrStorage = {}) {
     const group = miningGroupForBlock(blockId);
     let speed = 0.55;
 
-    if (slot.kind === "item") {
+    if (slot.kind === "item" && inventory.has(slot.id, 1)) {
       const def = ITEM_DEF[slot.id];
       if (def) {
+        ensureToolDurability(slot.id);
         speed = Math.max(0.2, Number(def.miningBase) || speed);
         if (def.toolType === "pickaxe") {
           if (group === "stone") {
@@ -1344,24 +1476,32 @@ export function createLocalServer(optionsOrStorage = {}) {
     breakState.progress += Math.max(0.01, miningSpeed) * dt;
 
     if (breakState.progress >= breakState.hardness) {
-      tryBreak();
-      breakCooldown = BREAK_ACTION_COOLDOWN;
-      return true;
+      const didBreak = tryBreak();
+      if (didBreak) {
+        const slot = getSelectedSlot();
+        if (slot.kind === "item") {
+          consumeToolDurability(slot.id, 1);
+        }
+        breakCooldown = BREAK_ACTION_COOLDOWN;
+        return true;
+      }
+      resetBreakState();
     }
     return false;
   }
 
   function tryBreak() {
-    if (!target.hit || target.block === BLOCK.AIR) return;
+    if (!target.hit || target.block === BLOCK.AIR) return false;
 
     const broken = target.block;
-    if (!world.setBlock(target.x, target.y, target.z, BLOCK.AIR, true)) return;
+    if (!world.setBlock(target.x, target.y, target.z, BLOCK.AIR, true)) return false;
 
     const drop = BLOCK_DEF[broken].drop;
     if (drop !== null && drop !== undefined) {
       inventory.add(drop, 1);
     }
     resetBreakState();
+    return true;
   }
 
   function tryAttackMob() {
@@ -1399,6 +1539,10 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     const mob = mobs[bestIndex];
     mob.health -= selectedAttackDamage();
+    const slot = getSelectedSlot();
+    if (slot.kind === "item") {
+      consumeToolDurability(slot.id, 1);
+    }
     mob.attackCharge = 0;
     mob.attackCooldown = Math.max(mob.attackCooldown, 0.3);
     mob.stunTimer = Math.max(mob.stunTimer, mobConfig.hitStun);
@@ -1415,7 +1559,8 @@ export function createLocalServer(optionsOrStorage = {}) {
     if (mob.health <= 0) {
       mobs.splice(bestIndex, 1);
       grantXp(5);
-      craftMessage = "Моб побежден";
+      const drops = grantMobLoot(mob);
+      craftMessage = drops.length > 0 ? `Моб побежден, дроп: ${drops.join(", ")}` : "Моб побежден";
     }
     return true;
   }
@@ -1466,6 +1611,13 @@ export function createLocalServer(optionsOrStorage = {}) {
   function craft(recipeId) {
     const result = craftRecipe(inventory, recipeId);
     if (result.ok) {
+      for (const itemId of Object.keys(result.recipe.out ?? {})) {
+        const asNumber = Number(itemId);
+        if (!Number.isFinite(asNumber)) continue;
+        if (ITEM_DEF[asNumber]) {
+          ensureToolDurability(asNumber);
+        }
+      }
       craftMessage = `Скрафчено: ${result.recipe.name}`;
     } else if (result.reason === "not_enough_items") {
       craftMessage = "Недостаточно ресурсов для крафта";
@@ -1526,6 +1678,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         xp: player.xp,
         xpLevel: player.xpLevel,
         xpToNext: player.xpLevel * 10,
+        toolDurability: { ...toolDurability },
         actionCooldown: Math.max(0, breakCooldown),
         actionCooldownMax: BREAK_ACTION_COOLDOWN,
         placeCooldown: Math.max(0, placeCooldown),
@@ -1592,6 +1745,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         stamina: player.stamina,
         xp: player.xp,
         xpLevel: player.xpLevel,
+        toolDurability: { ...toolDurability },
       },
       inventoryObject: inventory.toObject(),
     };
@@ -1617,5 +1771,6 @@ export function createLocalServer(optionsOrStorage = {}) {
     drainMeshUpdates,
     exportPersistence,
     flushPersistence,
+    debugSpawnHostile,
   };
 }

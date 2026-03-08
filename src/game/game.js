@@ -601,8 +601,15 @@ export function createGame(doc = document, win = window) {
         return `${name}:${qty}`;
       })
       .join(" | ");
-
-    inventoryText.textContent = `Инвентарь: ${inventoryEntries || "пусто"} | Слот:${slotLabel(selectedSlot)}`;
+    let durabilityLabel = "";
+    if (selectedSlot?.kind === "item") {
+      const maxDurability = Number(ITEM_DEF[selectedSlot.id]?.durabilityMax ?? 0);
+      const currentDurability = Number(state.player?.toolDurability?.[selectedSlot.id]);
+      if (maxDurability > 0 && Number.isFinite(currentDurability)) {
+        durabilityLabel = ` | Dur:${Math.max(0, Math.floor(currentDurability))}/${maxDurability}`;
+      }
+    }
+    inventoryText.textContent = `Инвентарь: ${inventoryEntries || "пусто"} | Слот:${slotLabel(selectedSlot)}${durabilityLabel}`;
 
     const recipeHints = state.recipes.map((r) => `${r.id}: ${r.in} -> ${r.out}`).join(" | ");
     const prefix = state.craftMessage ? `${state.craftMessage}. ` : "";
@@ -699,11 +706,26 @@ export function createGame(doc = document, win = window) {
 
     if (heldItem) {
       const selected = currentHotbarSlots(state)[selectedHotbar] ?? HOTBAR_SLOTS[0];
-      const color = slotDefinition(selected)?.color ?? [185, 185, 185];
+      const def = slotDefinition(selected);
+      const color = def?.color ?? [185, 185, 185];
       const motion = Math.hypot(state.player?.x ?? 0, state.player?.z ?? 0);
       const bob = Math.sin(motion * 1.6 + performance.now() * 0.007) * 4.5;
-      heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.96) 0%, rgba(235, 235, 235, 0.92) 42%, rgba(92, 92, 92, 0.88) 100%)`;
-      heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-12deg)`;
+      if (selected?.kind === "item" && def?.toolType === "sword") {
+        heldItem.style.clipPath = "polygon(45% 0%, 58% 0%, 64% 62%, 84% 70%, 80% 82%, 60% 76%, 58% 100%, 45% 100%, 42% 76%, 22% 82%, 18% 70%, 38% 62%)";
+        heldItem.style.borderRadius = "10px";
+        heldItem.style.background = `linear-gradient(165deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.98) 0%, rgba(240, 240, 240, 0.95) 45%, rgba(102, 102, 102, 0.88) 100%)`;
+        heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-24deg)`;
+      } else if (selected?.kind === "item" && def?.toolType === "pickaxe") {
+        heldItem.style.clipPath = "polygon(10% 28%, 82% 8%, 95% 18%, 42% 38%, 60% 54%, 52% 64%, 34% 48%, 26% 58%, 44% 82%, 36% 92%, 18% 68%, 0% 74%)";
+        heldItem.style.borderRadius = "8px";
+        heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.97) 0%, rgba(220, 220, 220, 0.92) 40%, rgba(93, 93, 93, 0.88) 100%)`;
+        heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-18deg)`;
+      } else {
+        heldItem.style.clipPath = "none";
+        heldItem.style.borderRadius = "14px 12px 10px 20px";
+        heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.96) 0%, rgba(235, 235, 235, 0.92) 42%, rgba(92, 92, 92, 0.88) 100%)`;
+        heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-12deg)`;
+      }
     }
   }
 

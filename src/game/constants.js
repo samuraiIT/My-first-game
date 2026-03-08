@@ -103,6 +103,7 @@ export const ITEM_DEF = {
     attackDamage: 3,
     miningBase: 0.72,
     miningTier: 1,
+    durabilityMax: 70,
   },
   [ITEM.STONE_PICKAXE]: {
     name: "Каменная кирка",
@@ -112,6 +113,7 @@ export const ITEM_DEF = {
     attackDamage: 4,
     miningBase: 0.88,
     miningTier: 2,
+    durabilityMax: 140,
   },
   [ITEM.WOODEN_SWORD]: {
     name: "Деревянный меч",
@@ -121,6 +123,7 @@ export const ITEM_DEF = {
     attackDamage: 6,
     miningBase: 0.45,
     miningTier: 0,
+    durabilityMax: 90,
   },
 };
 
