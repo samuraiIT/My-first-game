@@ -534,12 +534,13 @@ export function createGame(doc = document, win = window) {
     const meshQueue = Number.isFinite(state.meshQueue) ? state.meshQueue : 0;
     const danger = computeDanger(state, hp, maxHp, air, maxAir);
     const siegePhase = state.siege?.phase === "night" ? "Ночь" : "День";
+    const biome = biomeLabel(state.player?.biome);
     const nearestLocation = nearestLocationForPlayer(state.player);
 
     if (quickStats) {
       quickStats.classList.remove("danger-low", "danger-medium", "danger-high");
       quickStats.classList.add(`danger-${danger.level}`);
-      quickStats.textContent = `${danger.label} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Aggro:${mobCount} | Passive:${passiveCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
+      quickStats.textContent = `${danger.label} | Биом:${biome} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Aggro:${mobCount} | Passive:${passiveCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
     }
 
     if (state.target.hit) {
@@ -1016,6 +1017,7 @@ export function createGame(doc = document, win = window) {
         yaw: renderCamera.yaw,
         pitch: renderCamera.pitch,
         dayTime: snapshot.dayTime,
+        biome: snapshot.player?.biome ?? "plains",
       });
 
       updateHud(snapshot);

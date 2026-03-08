@@ -3,15 +3,21 @@ import { RENDER } from "./constants.js";
 const VERTEX_SHADER = `
 attribute vec3 a_position;
 attribute vec3 a_color;
+attribute float a_material;
+attribute float a_face;
 uniform mat4 u_projection;
 uniform mat4 u_view;
 varying vec3 v_color;
 varying vec3 v_worldPos;
+varying float v_material;
+varying float v_face;
 
 void main() {
   gl_Position = u_projection * u_view * vec4(a_position, 1.0);
   v_color = a_color;
   v_worldPos = a_position;
+  v_material = a_material;
+  v_face = a_face;
 }
 `;
 
@@ -19,6 +25,8 @@ const FRAGMENT_SHADER = `
 precision mediump float;
 varying vec3 v_color;
 varying vec3 v_worldPos;
+varying float v_material;
+varying float v_face;
 uniform vec3 u_cameraPos;
 uniform vec3 u_fogColor;
 uniform vec2 u_fogRange;
@@ -26,13 +34,113 @@ uniform float u_exposure;
 uniform vec2 u_resolution;
 uniform float u_vignetteStrength;
 
+float hash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+}
+
+float isMat(float id) {
+  return 1.0 - step(0.5, abs(v_material - id));
+}
+
+vec2 faceUv() {
+  if (v_face < 1.5) return v_worldPos.xz;
+  if (v_face < 3.5) return v_worldPos.zy;
+  return v_worldPos.xy;
+}
+
 void main() {
   vec3 color = v_color;
+  vec2 uvw = faceUv();
 
-  vec3 cell = floor(v_worldPos * 3.0);
+  vec3 cell = floor(v_worldPos * 3.0 + vec3(v_face * 0.11));
   float texNoise = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
   float texFactor = mix(0.9, 1.08, texNoise);
   color *= texFactor;
+  float detail = noise2(uvw * 4.0);
+  color *= mix(0.91, 1.1, detail);
+
+  if (v_material > -0.5) {
+    if (isMat(1.0) > 0.5) {
+      if (v_face < 0.5) {
+        float blades = step(0.62, fract(uvw.x * 2.2 + detail * 0.7)) * 0.07;
+        color *= 1.02 + blades;
+      } else if (v_face < 1.5) {
+        color *= 0.68;
+      } else {
+        float dirtBlend = smoothstep(0.15, 0.85, fract(v_worldPos.y * 0.95));
+        color = mix(color * 0.72, vec3(0.46, 0.34, 0.22), dirtBlend * 0.5);
+      }
+    }
+
+    if (isMat(16.0) > 0.5) {
+      float straw = sin(uvw.x * 6.0 + detail * 2.5) * 0.06;
+      color *= 0.94 + straw;
+    }
+    if (isMat(2.0) > 0.5) {
+      float soil = noise2(uvw * 5.4);
+      color *= 0.84 + soil * 0.24;
+    }
+    if (isMat(3.0) > 0.5 || isMat(9.0) > 0.5) {
+      float rock = noise2(uvw * 6.5);
+      color *= mix(0.8, 1.12, rock);
+    }
+    if (isMat(4.0) > 0.5 || isMat(8.0) > 0.5) {
+      float grain = sin(uvw.y * 11.5 + detail * 5.0) * 0.07;
+      color *= 0.93 + grain;
+    }
+    if (isMat(5.0) > 0.5) {
+      float leaf = noise2(uvw * 8.2);
+      color *= 0.8 + leaf * 0.32;
+    }
+    if (isMat(6.0) > 0.5) {
+      float dune = noise2(uvw * 4.2);
+      color *= 0.9 + dune * 0.17;
+    }
+    if (isMat(7.0) > 0.5) {
+      float wave = sin((uvw.x + uvw.y + u_cameraPos.x * 0.3) * 1.9) * 0.06;
+      color = mix(color, vec3(0.42, 0.63, 0.86), 0.3);
+      color *= 0.9 + wave;
+    }
+    if (isMat(10.0) > 0.5) {
+      float shimmer = noise2(uvw * 9.3 + vec2(u_cameraPos.x, u_cameraPos.z) * 0.05);
+      color = mix(color, vec3(0.87, 0.95, 1.0), 0.38);
+      color *= 0.82 + shimmer * 0.34;
+    }
+    if (isMat(11.0) > 0.5) {
+      color *= 1.35;
+      color += vec3(0.15, 0.1, 0.02);
+    }
+    if (isMat(12.0) > 0.5) {
+      float mortar = step(0.9, fract(uvw.x * 0.52)) + step(0.92, fract(uvw.y * 0.26));
+      color *= 0.92;
+      color -= mortar * 0.08;
+    }
+    if (isMat(13.0) > 0.5) {
+      color *= 1.08;
+    }
+    if (isMat(14.0) > 0.5) {
+      color = mix(color, vec3(0.95, 0.98, 1.0), 0.3);
+    }
+    if (isMat(15.0) > 0.5) {
+      float strata = step(0.84, fract(uvw.y * 0.8));
+      color *= 0.95 + strata * 0.1;
+    }
+    if (isMat(17.0) > 0.5) {
+      float ribs = step(0.8, fract(uvw.x * 3.2));
+      color *= 0.9 + ribs * 0.13;
+    }
+  }
 
   float dist = distance(v_worldPos, u_cameraPos);
   float fog = clamp((dist - u_fogRange.x) / (u_fogRange.y - u_fogRange.x), 0.0, 1.0);
@@ -143,19 +251,37 @@ function viewMatrixFromCamera(x, y, z, yaw, pitch) {
   return out;
 }
 
-function skyColor(dayTime) {
+function skyColor(dayTime, biome = "plains") {
   const daylight = 0.5 + 0.5 * Math.sin(dayTime * Math.PI * 2);
   const warm = Math.max(0, Math.min(1, Math.sin((dayTime - 0.22) * Math.PI * 2) * 0.6 + 0.4));
 
-  const r = (20 + daylight * 95 + warm * 24) / 255;
-  const g = (30 + daylight * 140 + warm * 18) / 255;
-  const b = (50 + daylight * 190) / 255;
+  let r = (20 + daylight * 95 + warm * 24) / 255;
+  let g = (30 + daylight * 140 + warm * 18) / 255;
+  let b = (50 + daylight * 190) / 255;
+
+  if (biome === "desert") {
+    r += 0.08;
+    g += 0.04;
+    b -= 0.03;
+  } else if (biome === "taiga") {
+    r -= 0.03;
+    g += 0.01;
+    b += 0.08;
+  } else if (biome === "savanna") {
+    r += 0.05;
+    g += 0.02;
+    b -= 0.01;
+  }
+
+  r = Math.max(0, Math.min(1, r));
+  g = Math.max(0, Math.min(1, g));
+  b = Math.max(0, Math.min(1, b));
 
   return [r, g, b];
 }
 
 function pushVertex(verts, x, y, z, r, g, b) {
-  verts.push(x, y, z, r, g, b);
+  verts.push(x, y, z, r, g, b, -1, 0);
 }
 
 function pushQuad(verts, p0, p1, p2, p3, color) {
@@ -277,6 +403,8 @@ export function createWebGLRenderer(canvas) {
 
   const aPosition = gl.getAttribLocation(program, "a_position");
   const aColor = gl.getAttribLocation(program, "a_color");
+  const aMaterial = gl.getAttribLocation(program, "a_material");
+  const aFace = gl.getAttribLocation(program, "a_face");
   const uProjection = gl.getUniformLocation(program, "u_projection");
   const uView = gl.getUniformLocation(program, "u_view");
   const uCameraPos = gl.getUniformLocation(program, "u_cameraPos");
@@ -358,7 +486,7 @@ export function createWebGLRenderer(canvas) {
       appendMobBox(verts, mob, timeSec);
     }
 
-    mobVertexCount = verts.length / 6;
+    mobVertexCount = verts.length / 8;
     gl.bindBuffer(gl.ARRAY_BUFFER, mobBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
   }
@@ -405,7 +533,7 @@ export function createWebGLRenderer(canvas) {
   }
 
   function render(camera) {
-    const sky = skyColor(camera.dayTime);
+    const sky = skyColor(camera.dayTime, camera.biome ?? "plains");
     gl.clearColor(sky[0], sky[1], sky[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -438,10 +566,16 @@ export function createWebGLRenderer(canvas) {
       gl.bindBuffer(gl.ARRAY_BUFFER, meshRef.buffer);
 
       gl.enableVertexAttribArray(aPosition);
-      gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 32, 0);
 
       gl.enableVertexAttribArray(aColor);
-      gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 24, 12);
+      gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 32, 12);
+
+      gl.enableVertexAttribArray(aMaterial);
+      gl.vertexAttribPointer(aMaterial, 1, gl.FLOAT, false, 32, 24);
+
+      gl.enableVertexAttribArray(aFace);
+      gl.vertexAttribPointer(aFace, 1, gl.FLOAT, false, 32, 28);
 
       gl.drawArrays(gl.TRIANGLES, 0, meshRef.vertexCount);
     }
@@ -454,10 +588,16 @@ export function createWebGLRenderer(canvas) {
       gl.bindBuffer(gl.ARRAY_BUFFER, mobBuffer);
 
       gl.enableVertexAttribArray(aPosition);
-      gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 32, 0);
 
       gl.enableVertexAttribArray(aColor);
-      gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 24, 12);
+      gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 32, 12);
+
+      gl.enableVertexAttribArray(aMaterial);
+      gl.vertexAttribPointer(aMaterial, 1, gl.FLOAT, false, 32, 24);
+
+      gl.enableVertexAttribArray(aFace);
+      gl.vertexAttribPointer(aFace, 1, gl.FLOAT, false, 32, 28);
 
       gl.drawArrays(gl.TRIANGLES, 0, mobVertexCount);
     }

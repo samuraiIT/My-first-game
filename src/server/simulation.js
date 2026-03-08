@@ -1384,6 +1384,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         x: player.x,
         y: player.y,
         z: player.z,
+        biome: world.getBiomeAt(Math.floor(player.x), Math.floor(player.z)),
         yaw: player.yaw,
         pitch: player.pitch,
         health: player.health,

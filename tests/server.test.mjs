@@ -36,6 +36,7 @@ test("server tick produces snapshots and updates meshes queue", () => {
   assert.equal(Number.isFinite(snapshot.player.x), true);
   assert.equal(Number.isFinite(snapshot.dayTime), true);
   assert.equal(snapshot.meshQueue >= 0, true);
+  assert.equal(typeof snapshot.player.biome, "string");
   assert.equal(Number.isFinite(snapshot.player.actionCooldown), true);
   assert.equal(Number.isFinite(snapshot.player.actionCooldownMax), true);
 });

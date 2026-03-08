@@ -1016,6 +1016,14 @@ export function createWorldState(configOverrides = {}) {
       const r = (def.color[0] * shade) / 255;
       const g = (def.color[1] * shade) / 255;
       const b = (def.color[2] * shade) / 255;
+      let faceType = 4;
+      if (axis === 1) {
+        faceType = side > 0 ? 0 : 1;
+      } else if (axis === 0) {
+        faceType = side > 0 ? 2 : 3;
+      } else {
+        faceType = side > 0 ? 4 : 5;
+      }
 
       const u = (axis + 1) % 3;
       const v = (axis + 2) % 3;
@@ -1047,27 +1055,26 @@ export function createWorldState(configOverrides = {}) {
         [baseX + p2[0], baseY + p2[1], baseZ + p2[2]],
         [baseX + p3[0], baseY + p3[1], baseZ + p3[2]],
       ];
+      const pushV = (p) => {
+        verts.push(p[0], p[1], p[2], r, g, b, block, faceType);
+      };
 
       if (side > 0) {
         const [a, c, d, e] = worldPoints;
-        verts.push(
-          a[0], a[1], a[2], r, g, b,
-          c[0], c[1], c[2], r, g, b,
-          d[0], d[1], d[2], r, g, b,
-          a[0], a[1], a[2], r, g, b,
-          d[0], d[1], d[2], r, g, b,
-          e[0], e[1], e[2], r, g, b,
-        );
+        pushV(a);
+        pushV(c);
+        pushV(d);
+        pushV(a);
+        pushV(d);
+        pushV(e);
       } else {
         const [a, c, d, e] = worldPoints;
-        verts.push(
-          a[0], a[1], a[2], r, g, b,
-          d[0], d[1], d[2], r, g, b,
-          c[0], c[1], c[2], r, g, b,
-          a[0], a[1], a[2], r, g, b,
-          e[0], e[1], e[2], r, g, b,
-          d[0], d[1], d[2], r, g, b,
-        );
+        pushV(a);
+        pushV(d);
+        pushV(c);
+        pushV(a);
+        pushV(e);
+        pushV(d);
       }
     }
 
@@ -1147,7 +1154,7 @@ export function createWorldState(configOverrides = {}) {
     }
 
     const vertexData = new Float32Array(verts);
-    const vertexCount = vertexData.length / 6;
+    const vertexCount = vertexData.length / 8;
 
     chunkMeshVersion[chunkId] += 1;
     chunkMeshes.set(chunkId, {
