@@ -112,18 +112,22 @@ export function createLocalServer(optionsOrStorage = {}) {
     if (blockId === BLOCK.GLASS) return 28;
     return 44;
   };
+  const starterItemCount = (itemId) => {
+    if (itemId === ITEM.CARROT) return 8;
+    return 1;
+  };
   if (inventory.isEmpty()) {
     for (const slot of HOTBAR_SLOTS) {
       if (slot.kind === "block") {
         inventory.add(slot.id, starterBlockCount(slot.id));
       } else if (slot.kind === "item") {
-        inventory.add(slot.id, 1);
+        inventory.add(slot.id, starterItemCount(slot.id));
       }
     }
   } else {
     for (const slot of HOTBAR_SLOTS) {
       if (slot.kind === "item" && !inventory.has(slot.id, 1)) {
-        inventory.add(slot.id, 1);
+        inventory.add(slot.id, starterItemCount(slot.id));
       }
     }
   }
@@ -223,6 +227,14 @@ export function createLocalServer(optionsOrStorage = {}) {
     distance: 0,
   };
 
+  const interactionTarget = {
+    type: "none",
+    id: 0,
+    kind: "",
+    distance: 0,
+    following: false,
+  };
+
   const breakState = {
     active: false,
     x: 0,
@@ -233,6 +245,17 @@ export function createLocalServer(optionsOrStorage = {}) {
   };
 
   const ATTACK_ACTION_COOLDOWN = 0.24;
+  const passiveTargetRay = {
+    hit: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    nx: 0,
+    ny: 0,
+    nz: 0,
+    block: BLOCK.AIR,
+    distance: 0,
+  };
 
   function itemMaxDurability(itemId) {
     return Math.max(0, Math.floor(ITEM_DEF[itemId]?.durabilityMax ?? 0));
@@ -357,6 +380,7 @@ export function createLocalServer(optionsOrStorage = {}) {
       if (mob.builder && random() < 0.75) addDrop(BLOCK.COBBLE, 2);
       if (random() < 0.16) addDrop(BLOCK.TORCH, 1);
       if (random() < 0.12) addDrop(BLOCK.SAND, 1);
+      if (random() < 0.2) addDrop(ITEM.CARROT, 1);
       if (drops.length === 0) addDrop(BLOCK.DIRT, 1);
       return drops;
     }
@@ -365,6 +389,15 @@ export function createLocalServer(optionsOrStorage = {}) {
       if (random() < 0.65) addDrop(BLOCK.WOOD, 1);
     }
     return drops;
+  }
+
+  function passiveName(kind) {
+    if (kind === "pig") return "Свинья";
+    if (kind === "sheep") return "Овца";
+    if (kind === "cow") return "Корова";
+    if (kind === "chicken") return "Курица";
+    if (kind === "villager") return "Житель";
+    return "Существо";
   }
 
   function isHeadUnderwater() {
@@ -592,6 +625,20 @@ export function createLocalServer(optionsOrStorage = {}) {
     return true;
   }
 
+  function debugSpawnPassive(options = {}) {
+    const kind = typeof options.kind === "string" ? options.kind : "sheep";
+    const px = clamp(Number.isFinite(options.x) ? options.x : player.x + 2, 2, WORLD.sizeX - 3);
+    const pz = clamp(Number.isFinite(options.z) ? options.z : player.z + 2, 2, WORLD.sizeZ - 3);
+    const entity = spawnPassiveAt(kind, px, pz);
+    if (!entity) return false;
+    if (Number.isFinite(options.y)) {
+      entity.y = clamp(Math.floor(options.y), 1, WORLD.sizeY - 3);
+    }
+    entity.followTimer = Number.isFinite(options.followTimer) ? Math.max(0, options.followTimer) : 0;
+    entity.calmTimer = Number.isFinite(options.calmTimer) ? Math.max(0, options.calmTimer) : 0;
+    return true;
+  }
+
   function passiveDimensions(kind) {
     if (kind === "chicken") return { radius: 0.22, height: 0.86 };
     if (kind === "villager") return { radius: 0.31, height: 1.72 };
@@ -649,13 +696,13 @@ export function createLocalServer(optionsOrStorage = {}) {
   }
 
   function spawnPassiveAt(kind, x, z) {
-    if (passives.length >= Math.max(0, Math.floor(passiveConfig.maxCount))) return false;
+    if (passives.length >= Math.max(0, Math.floor(passiveConfig.maxCount))) return null;
     const px = clamp(x, 2, WORLD.sizeX - 3);
     const pz = clamp(z, 2, WORLD.sizeZ - 3);
     const surfaceY = findWalkableSurfaceY(Math.floor(px), Math.floor(pz));
-    if (surfaceY === null) return false;
+    if (surfaceY === null) return null;
 
-    passives.push({
+    const entity = {
       id: nextPassiveId++,
       kind,
       x: px,
@@ -665,8 +712,11 @@ export function createLocalServer(optionsOrStorage = {}) {
       dirX: Math.cos(random() * Math.PI * 2),
       dirZ: Math.sin(random() * Math.PI * 2),
       panicTimer: 0,
-    });
-    return true;
+      calmTimer: 0,
+      followTimer: 0,
+    };
+    passives.push(entity);
+    return entity;
   }
 
   function populatePassiveMobsFromLocations() {
@@ -705,21 +755,42 @@ export function createLocalServer(optionsOrStorage = {}) {
     const panicRadius = Math.max(1.5, passiveConfig.panicRadius);
     const baseSpeed = Math.max(0.25, passiveConfig.speed);
     const fleeSpeed = Math.max(baseSpeed, passiveConfig.fleeSpeed);
+    const followSpeed = Math.max(baseSpeed * 1.18, fleeSpeed * 0.85);
     const wanderMin = Math.max(0.4, passiveConfig.wanderIntervalMin);
     const wanderMax = Math.max(wanderMin, passiveConfig.wanderIntervalMax);
 
     for (const entity of passives) {
       entity.wanderTimer -= dt;
       entity.panicTimer = Math.max(0, entity.panicTimer - dt);
+      entity.calmTimer = Math.max(0, entity.calmTimer - dt);
+      entity.followTimer = Math.max(0, entity.followTimer - dt);
 
-      const dx = entity.x - player.x;
-      const dz = entity.z - player.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist <= panicRadius) {
+      const toPlayerX = player.x - entity.x;
+      const toPlayerZ = player.z - entity.z;
+      const dist = Math.hypot(toPlayerX, toPlayerZ);
+
+      if (entity.followTimer > 0) {
+        entity.panicTimer = 0;
+        if (dist > 1.65) {
+          entity.dirX = toPlayerX / Math.max(0.001, dist);
+          entity.dirZ = toPlayerZ / Math.max(0.001, dist);
+        } else if (entity.wanderTimer <= 0) {
+          const angle = random() * Math.PI * 2;
+          entity.dirX = Math.cos(angle);
+          entity.dirZ = Math.sin(angle);
+          entity.wanderTimer = 0.6 + random() * 1.2;
+        }
+
+        const speed = dist > 1.65 ? followSpeed : baseSpeed * 0.55;
+        movePassiveBy(entity, entity.dirX * speed * dt, entity.dirZ * speed * dt);
+        continue;
+      }
+
+      if (dist <= panicRadius && entity.calmTimer <= 0) {
         entity.panicTimer = 1.4 + random() * 1.4;
         if (dist > 0.001) {
-          entity.dirX = dx / dist;
-          entity.dirZ = dz / dist;
+          entity.dirX = -toPlayerX / dist;
+          entity.dirZ = -toPlayerZ / dist;
         }
       } else if (entity.wanderTimer <= 0) {
         const angle = random() * Math.PI * 2;
@@ -1385,6 +1456,68 @@ export function createLocalServer(optionsOrStorage = {}) {
     return target;
   }
 
+  function resetInteractionTarget() {
+    interactionTarget.type = "none";
+    interactionTarget.id = 0;
+    interactionTarget.kind = "";
+    interactionTarget.distance = 0;
+    interactionTarget.following = false;
+  }
+
+  function findPassiveTarget(maxDistance = 4.6) {
+    if (passives.length === 0) return null;
+
+    const [fx, fy, fz] = forwardFromYawPitch(player.yaw, player.pitch);
+    const eyeX = player.x;
+    const eyeY = player.y + PLAYER.eyeHeight;
+    const eyeZ = player.z;
+    let bestEntity = null;
+    let bestDistance = Infinity;
+
+    for (const entity of passives) {
+      const dims = passiveDimensions(entity.kind);
+      const centerX = entity.x;
+      const centerY = entity.y + dims.height * 0.55;
+      const centerZ = entity.z;
+      const dx = centerX - eyeX;
+      const dy = centerY - eyeY;
+      const dz = centerZ - eyeZ;
+      const t = dx * fx + dy * fy + dz * fz;
+      if (t < 0.2 || t > maxDistance) continue;
+
+      raycastVoxel(world, eyeX, eyeY, eyeZ, fx, fy, fz, t, passiveTargetRay, true);
+      if (passiveTargetRay.hit) continue;
+
+      const px = eyeX + fx * t;
+      const py = eyeY + fy * t;
+      const pz = eyeZ + fz * t;
+      const hitRadius = Math.max(0.36, dims.radius + 0.24);
+      const miss = Math.hypot(centerX - px, centerY - py, centerZ - pz);
+      if (miss > hitRadius) continue;
+
+      if (t < bestDistance) {
+        bestDistance = t;
+        bestEntity = entity;
+      }
+    }
+
+    if (!bestEntity) return null;
+    return { entity: bestEntity, distance: bestDistance };
+  }
+
+  function computeInteractionTarget() {
+    resetInteractionTarget();
+    const passiveHit = findPassiveTarget(4.8);
+    if (!passiveHit) return interactionTarget;
+
+    interactionTarget.type = "passive";
+    interactionTarget.id = passiveHit.entity.id;
+    interactionTarget.kind = passiveHit.entity.kind;
+    interactionTarget.distance = passiveHit.distance;
+    interactionTarget.following = passiveHit.entity.followTimer > 0;
+    return interactionTarget;
+  }
+
   function getSelectedSlot() {
     return HOTBAR_SLOTS[selectedHotbar] ?? HOTBAR_SLOTS[0] ?? { kind: "block", id: BLOCK.COBBLE };
   }
@@ -1565,10 +1698,44 @@ export function createLocalServer(optionsOrStorage = {}) {
     return true;
   }
 
-  function tryPlace() {
-    if (!target.hit) return;
-
+  function tryFeedPassive() {
     const slot = getSelectedSlot();
+    if (slot.kind !== "item" || slot.id !== ITEM.CARROT) return false;
+    if (!inventory.has(ITEM.CARROT, 1)) return false;
+
+    const passiveHit = findPassiveTarget(4.8);
+    if (!passiveHit) return false;
+
+    const entity = passiveHit.entity;
+    if (!inventory.remove(ITEM.CARROT, 1)) return false;
+
+    entity.followTimer = 26 + random() * 18;
+    entity.calmTimer = 6 + random() * 4;
+    entity.panicTimer = 0;
+    entity.wanderTimer = 0.25;
+
+    const toPlayerX = player.x - entity.x;
+    const toPlayerZ = player.z - entity.z;
+    const dist = Math.hypot(toPlayerX, toPlayerZ);
+    if (dist > 0.001) {
+      entity.dirX = toPlayerX / dist;
+      entity.dirZ = toPlayerZ / dist;
+    }
+
+    craftMessage = `${passiveName(entity.kind)} теперь следует за вами`;
+    return true;
+  }
+
+  function tryPlace() {
+    const slot = getSelectedSlot();
+    if (slot.kind === "item") {
+      if (slot.id === ITEM.CARROT) {
+        tryFeedPassive();
+      }
+      return;
+    }
+
+    if (!target.hit) return;
     if (slot.kind !== "block") return;
 
     const blockId = slot.id;
@@ -1639,6 +1806,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     updatePassiveMobs(dt);
     updateMobs(dt);
     computeTarget();
+    computeInteractionTarget();
 
     if (input.breaking && target.hit && target.block !== BLOCK.AIR) {
       updateBreakingProgress(dt);
@@ -1690,8 +1858,16 @@ export function createLocalServer(optionsOrStorage = {}) {
         y: target.y,
         z: target.z,
         block: target.block,
+        distance: target.distance,
         breakProgress: breakState.active ? breakState.progress : 0,
         breakHardness: breakState.active ? breakState.hardness : 0,
+      },
+      interactionTarget: {
+        type: interactionTarget.type,
+        id: interactionTarget.id,
+        kind: interactionTarget.kind,
+        distance: interactionTarget.distance,
+        following: interactionTarget.following,
       },
       selectedHotbar,
       hotbar: HOTBAR_SLOTS.map((slot) => ({ kind: slot.kind, id: slot.id })),
@@ -1718,6 +1894,8 @@ export function createLocalServer(optionsOrStorage = {}) {
         x: entity.x,
         y: entity.y,
         z: entity.z,
+        following: entity.followTimer > 0,
+        followTimer: Math.max(0, entity.followTimer),
       })),
       meshQueue: world.getDirtyChunkCount(),
     };
@@ -1772,5 +1950,6 @@ export function createLocalServer(optionsOrStorage = {}) {
     exportPersistence,
     flushPersistence,
     debugSpawnHostile,
+    debugSpawnPassive,
   };
 }

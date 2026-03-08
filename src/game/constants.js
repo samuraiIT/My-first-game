@@ -92,6 +92,7 @@ export const ITEM = {
   WOODEN_PICKAXE: 1001,
   STONE_PICKAXE: 1002,
   WOODEN_SWORD: 1003,
+  CARROT: 1004,
 };
 
 export const ITEM_DEF = {
@@ -125,15 +126,25 @@ export const ITEM_DEF = {
     miningTier: 0,
     durabilityMax: 90,
   },
+  [ITEM.CARROT]: {
+    name: "Морковь",
+    color: [232, 137, 52],
+    kind: "food",
+    toolType: "food",
+    attackDamage: 1,
+    miningBase: 0.22,
+    miningTier: 0,
+    durabilityMax: 0,
+  },
 };
 
 export const HOTBAR_SLOTS = [
   { kind: "item", id: ITEM.WOODEN_PICKAXE },
   { kind: "item", id: ITEM.STONE_PICKAXE },
   { kind: "item", id: ITEM.WOODEN_SWORD },
+  { kind: "item", id: ITEM.CARROT },
   { kind: "block", id: BLOCK.COBBLE },
   { kind: "block", id: BLOCK.WOOD },
-  { kind: "block", id: BLOCK.SANDSTONE },
   { kind: "block", id: BLOCK.GLASS },
   { kind: "block", id: BLOCK.TORCH },
 ];

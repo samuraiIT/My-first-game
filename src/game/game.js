@@ -30,6 +30,15 @@ function biomeLabel(biome) {
   return "равнины";
 }
 
+function passiveLabel(kind) {
+  if (kind === "pig") return "Свинья";
+  if (kind === "sheep") return "Овца";
+  if (kind === "cow") return "Корова";
+  if (kind === "chicken") return "Курица";
+  if (kind === "villager") return "Житель";
+  return "Существо";
+}
+
 function slotDefinition(slot) {
   if (!slot) return null;
   if (slot.kind === "item") return ITEM_DEF[slot.id] ?? null;
@@ -331,7 +340,7 @@ export function createGame(doc = document, win = window) {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
       "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | M: radar | [ / ]: mouse sens | " +
-      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: слот (инструменты+блоки) | Z/X/C/V/B/N/G/H/J: крафт " +
+      "ЛКМ: ломать/бить моба | ПКМ: ставить / кормить (морковь) | Ночью осада сильнее, строители ставят рампы | 1-8: слот (инструменты+блоки) | Z/X/C/V/B/N/G/H/J/K: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
 
@@ -556,21 +565,31 @@ export function createGame(doc = document, win = window) {
     const airLabel = `${air.toFixed(1)}/${maxAir.toFixed(1)}`;
     const mobCount = Array.isArray(state.mobs) ? state.mobs.length : 0;
     const passiveCount = Array.isArray(state.passives) ? state.passives.length : 0;
+    const followerCount = Array.isArray(state.passives) ? state.passives.filter((entity) => !!entity.following).length : 0;
     const hpLabel = `${hp}/${maxHp}`;
     const meshQueue = Number.isFinite(state.meshQueue) ? state.meshQueue : 0;
     const danger = computeDanger(state, hp, maxHp, air, maxAir);
     const siegePhase = state.siege?.phase === "night" ? "Ночь" : "День";
     const biome = biomeLabel(state.player?.biome);
     const nearestLocation = nearestLocationForPlayer(state.player);
+    const passiveTargetDist = Number.isFinite(state.interactionTarget?.distance) ? state.interactionTarget.distance : Infinity;
+    const blockTargetDist = Number.isFinite(state.target?.distance) ? state.target.distance : Infinity;
+    const showPassiveTarget =
+      state.interactionTarget?.type === "passive" && (!state.target.hit || passiveTargetDist <= blockTargetDist + 0.25);
 
     if (quickStats) {
       quickStats.classList.remove("danger-low", "danger-medium", "danger-high");
       quickStats.classList.add(`danger-${danger.level}`);
-      quickStats.textContent = `${danger.label} | Биом:${biome} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Aggro:${mobCount} | Passive:${passiveCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
+      quickStats.textContent = `${danger.label} | Биом:${biome} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Aggro:${mobCount} | Passive:${passiveCount} | Follow:${followerCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
     }
 
     const selectedSlot = currentHotbarSlots(state)[selectedHotbar] ?? HOTBAR_SLOTS[0];
-    if (state.target.hit) {
+    if (showPassiveTarget) {
+      const label = passiveLabel(state.interactionTarget.kind);
+      const dist = Number.isFinite(state.interactionTarget.distance) ? state.interactionTarget.distance.toFixed(1) : "--";
+      const mode = state.interactionTarget.following ? "следует" : "ПКМ: кормить";
+      targetInfo.textContent = `Цель: ${label} (${dist}м, ${mode})`;
+    } else if (state.target.hit) {
       const blockName = BLOCK_DEF[state.target.block].name;
       const breakHardness = Number.isFinite(state.target.breakHardness) ? state.target.breakHardness : 0;
       const breakProgress = Number.isFinite(state.target.breakProgress) ? state.target.breakProgress : 0;
@@ -613,7 +632,7 @@ export function createGame(doc = document, win = window) {
 
     const recipeHints = state.recipes.map((r) => `${r.id}: ${r.in} -> ${r.out}`).join(" | ");
     const prefix = state.craftMessage ? `${state.craftMessage}. ` : "";
-    craftText.textContent = `${prefix}Крафт: Z/X/C/V/B/N. ${recipeHints}`;
+    craftText.textContent = `${prefix}Крафт: Z/X/C/V/B/N/G/H/J/K. ${recipeHints}`;
 
     renderStatIcons(heartsRow, hp, maxHp, "icon-heart-full", "icon-heart-half", "icon-heart-empty");
     renderStatIcons(hungerRow, stamina, maxStamina, "icon-hunger-full", "icon-hunger-half", "icon-hunger-empty");
@@ -720,6 +739,11 @@ export function createGame(doc = document, win = window) {
         heldItem.style.borderRadius = "8px";
         heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.97) 0%, rgba(220, 220, 220, 0.92) 40%, rgba(93, 93, 93, 0.88) 100%)`;
         heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-18deg)`;
+      } else if (selected?.kind === "item" && def?.toolType === "food") {
+        heldItem.style.clipPath = "polygon(45% 0%, 72% 15%, 68% 34%, 80% 55%, 58% 92%, 35% 100%, 12% 76%, 18% 52%, 4% 32%, 22% 12%)";
+        heldItem.style.borderRadius = "20px";
+        heldItem.style.background = `linear-gradient(160deg, rgba(244, 145, 42, 0.98) 0%, rgba(255, 196, 84, 0.94) 36%, rgba(88, 156, 64, 0.9) 100%)`;
+        heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-16deg)`;
       } else {
         heldItem.style.clipPath = "none";
         heldItem.style.borderRadius = "14px 12px 10px 20px";
@@ -889,6 +913,9 @@ export function createGame(doc = document, win = window) {
     if (code === "KeyJ") {
       connection.craft("wooden_sword");
     }
+    if (code === "KeyK") {
+      connection.craft("carrot_bundle");
+    }
   }
 
   function setupSettingsControls() {
@@ -984,7 +1011,7 @@ export function createGame(doc = document, win = window) {
 
       if (settingsPanelOpen) return;
 
-      if (/^[1-8]$/.test(key)) {
+      if (/^[1-9]$/.test(key)) {
         const slotCount = snapshot?.hotbar?.length ?? HOTBAR_SLOTS.length;
         selectedHotbar = clamp(Number(key) - 1, 0, Math.max(0, slotCount - 1));
       }

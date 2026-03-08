@@ -63,6 +63,62 @@ test("server snapshot includes passive mobs for world ambience", () => {
   assert.equal(snapshot.passives.length > 0, true);
 });
 
+test("feeding passive mob with carrot enables follow behavior", () => {
+  const centerX = 26;
+  const centerY = 12;
+  const centerZ = 26;
+  const server = createTestServer({
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: -0.24,
+    },
+    passiveMobConfig: {
+      maxCount: 24,
+      spawnPerVillage: 0,
+      speed: 1.2,
+      fleeSpeed: 2,
+    },
+  });
+
+  for (let z = centerZ - 7; z <= centerZ + 7; z += 1) {
+    for (let x = centerX - 7; x <= centerX + 7; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  const spawned = server.debugSpawnPassive({
+    kind: "sheep",
+    x: centerX + 0.5,
+    y: centerY + 1,
+    z: centerZ + 3.1,
+  });
+  assert.equal(spawned, true);
+
+  server.setSelectedHotbar(3); // carrot slot
+  server.setView(0, -0.24);
+  const carrotsBefore = server.getSnapshot().inventory[ITEM.CARROT] ?? 0;
+  server.setInput({ placing: true });
+  for (let i = 0; i < 4; i += 1) {
+    server.tick(0.05);
+  }
+  server.setInput({ placing: false });
+  server.tick(0.05);
+
+  const after = server.getSnapshot();
+  const carrotsAfter = after.inventory[ITEM.CARROT] ?? 0;
+  const followingCount = after.passives.filter((entity) => entity.following).length;
+
+  assert.equal(carrotsAfter < carrotsBefore, true);
+  assert.equal(followingCount >= 1, true);
+  assert.equal(after.interactionTarget.type === "passive" || followingCount > 0, true);
+});
+
 test("server persistence writes player/world/inventory", () => {
   const storage = createMemoryStorage();
   const server = createTestServer({ storage });

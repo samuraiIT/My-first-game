@@ -361,6 +361,11 @@ function appendMobBox(verts, mob, timeSec) {
   const sway = Math.cos(phase * 0.7) * (0.01 + stride * 0.03);
   const hpRatio = Math.max(0.25, Math.min(1, (mob.health ?? 10) / (mob.maxHealth ?? 10)));
   const palette = paletteForKind(mob.kind, hpRatio);
+  if (mob.following) {
+    palette[0] = Math.min(1, palette[0] * 0.88 + 0.12);
+    palette[1] = Math.min(1, palette[1] * 1.2 + 0.08);
+    palette[2] = Math.min(1, palette[2] * 0.86 + 0.04);
+  }
   const stepPhase = phase * (2.1 + stride * 1.8);
 
   if (mob.kind === "villager" || mob.category === "hostile") {

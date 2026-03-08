@@ -55,6 +55,12 @@ export const CRAFTING_RECIPES = {
     in: { [BLOCK.PLANK]: 2, [BLOCK.WOOD]: 1 },
     out: { [ITEM.WOODEN_SWORD]: 1 },
   },
+  carrot_bundle: {
+    id: "carrot_bundle",
+    name: "Пучок моркови",
+    in: { [BLOCK.GRASS]: 1, [BLOCK.DIRT]: 1 },
+    out: { [ITEM.CARROT]: 2 },
+  },
 };
 
 export function getRecipeList() {

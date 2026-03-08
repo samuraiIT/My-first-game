@@ -48,3 +48,11 @@ test("crafting tool recipe produces item entry", () => {
   assert.equal(result.ok, true);
   assert.equal(inventory.count(ITEM.WOODEN_PICKAXE), 1);
 });
+
+test("crafting carrot bundle produces food item", () => {
+  const inventory = createInventory({ [BLOCK.GRASS]: 2, [BLOCK.DIRT]: 2 });
+  const result = craftRecipe(inventory, "carrot_bundle");
+
+  assert.equal(result.ok, true);
+  assert.equal(inventory.count(ITEM.CARROT), 2);
+});
