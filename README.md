@@ -11,6 +11,7 @@ Minecraft-подобный прототип, Stage 2+:
 - Fall damage + health/respawn (authoritative server)
 - Oxygen/drowning + passive regeneration
 - Hostile mobs (authoritative spawn/chase/attack)
+- Animated mob rendering + HUD danger indicator (SAFE/CAUTION/DANGER)
 
 ## Запуск
 
@@ -29,8 +30,9 @@ npm run start
 - `Space` - прыжок
 - `Shift` - бег
 - ЛКМ - ломать блок
-- ЛКМ в пустоту рядом с мобом - атака моба
+- ЛКМ по мобу в прицеле - атака моба
 - ПКМ - ставить блок
+- Строй 2-блочные стены и ямы: мобы теперь блокируются рельефом
 - `1..8` - выбор блока в хотбаре
 - `Z` - крафт: доски из дерева
 - `X` - крафт: камень из земли

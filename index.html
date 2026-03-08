@@ -13,11 +13,12 @@
       <section id="hud" aria-live="polite">
         <div id="topBar">
           <p id="statusText">Нажми на экран для захвата мыши</p>
+          <p id="quickStats" class="danger-low">SAFE | HP: -- | Air: -- | Mobs: -- | FPS: --</p>
           <p id="hintText">
             WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I:
             invert Y | [ / ]:
             mouse sens |
-            ЛКМ: ломать | ПКМ: ставить | 1-8: блок | Z/X/C: крафт
+            ЛКМ: ломать/бить моба | ПКМ: ставить | строй стены/ямы против мобов | 1-8: блок | Z/X/C: крафт
           </p>
           <p id="inventoryText">Инвентарь: ...</p>
           <p id="craftText">Крафт: Z доски, X камень, C песок</p>
@@ -25,7 +26,7 @@
 
         <div id="crosshair" aria-hidden="true"></div>
 
-        <div id="targetInfo">Блок: ---</div>
+        <div id="targetInfo">Цель: ---</div>
 
         <div id="hotbar" aria-label="Панель блоков"></div>
       </section>

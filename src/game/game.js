@@ -60,6 +60,7 @@ const saveGameSettingsSafe =
 export function createGame(doc = document, win = window) {
   const canvas = doc.getElementById("gameCanvas");
   const statusText = doc.getElementById("statusText");
+  const quickStats = doc.getElementById("quickStats");
   const hintText = doc.getElementById("hintText");
   const targetInfo = doc.getElementById("targetInfo");
   const hotbarRoot = doc.getElementById("hotbar");
@@ -263,7 +264,7 @@ export function createGame(doc = document, win = window) {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
       "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | [ / ]: mouse sens | " +
-      "ЛКМ: ломать | ПКМ: ставить | 1-8: блок | Z/X/C: крафт " +
+      "ЛКМ: ломать/бить моба | ПКМ: ставить | строй стены/ямы против мобов | 1-8: блок | Z/X/C: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
 
@@ -368,6 +369,31 @@ export function createGame(doc = document, win = window) {
     return HOTBAR_BLOCKS.map((id, idx) => `${idx}:${inv[id] ?? 0}`).join("|") + `|sel:${selectedHotbar}`;
   }
 
+  function computeDanger(state, hp, maxHp, air, maxAir) {
+    const hpRisk = 1 - hp / Math.max(1, maxHp);
+    const airRisk = air < maxAir * 0.45 ? 1 - air / Math.max(0.001, maxAir) : 0;
+
+    let nearestMob = Infinity;
+    const mobs = Array.isArray(state.mobs) ? state.mobs : [];
+    for (const mob of mobs) {
+      const dx = mob.x - state.player.x;
+      const dy = mob.y - state.player.y;
+      const dz = mob.z - state.player.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < nearestMob) nearestMob = dist;
+    }
+
+    let mobRisk = 0;
+    if (nearestMob <= 2.2) mobRisk = 1;
+    else if (nearestMob <= 4.5) mobRisk = 0.68;
+    else if (nearestMob <= 8) mobRisk = 0.35;
+
+    const risk = Math.max(hpRisk, airRisk, mobRisk);
+    if (risk >= 0.68) return { level: "high", label: "DANGER" };
+    if (risk >= 0.34) return { level: "medium", label: "CAUTION" };
+    return { level: "low", label: "SAFE" };
+  }
+
   function buildHotbarUI(state) {
     hotbarRoot.innerHTML = "";
 
@@ -399,12 +425,21 @@ export function createGame(doc = document, win = window) {
     const maxAir = Number.isFinite(state.player?.maxAir) ? state.player.maxAir : PLAYER.maxAirSeconds;
     const airLabel = `${air.toFixed(1)}/${maxAir.toFixed(1)}`;
     const mobCount = Array.isArray(state.mobs) ? state.mobs.length : 0;
+    const hpLabel = `${hp}/${maxHp}`;
+    const meshQueue = Number.isFinite(state.meshQueue) ? state.meshQueue : 0;
+    const danger = computeDanger(state, hp, maxHp, air, maxAir);
+
+    if (quickStats) {
+      quickStats.classList.remove("danger-low", "danger-medium", "danger-high");
+      quickStats.classList.add(`danger-${danger.level}`);
+      quickStats.textContent = `${danger.label} | HP: ${hpLabel} | Air: ${airLabel} | Mobs: ${mobCount} | FPS: ${fpsDisplay} | MeshQ: ${meshQueue}`;
+    }
 
     if (state.target.hit) {
       const blockName = BLOCK_DEF[state.target.block].name;
-      targetInfo.textContent = `Блок: ${blockName} (${state.target.x}, ${state.target.y}, ${state.target.z}) | HP: ${hp}/${maxHp} | Air: ${airLabel} | Mobs: ${mobCount} | FPS: ${fpsDisplay} | MeshQ: ${state.meshQueue}`;
+      targetInfo.textContent = `Цель: ${blockName} @ ${state.target.x}, ${state.target.y}, ${state.target.z}`;
     } else {
-      targetInfo.textContent = `Блок: --- | HP: ${hp}/${maxHp} | Air: ${airLabel} | Mobs: ${mobCount} | FPS: ${fpsDisplay} | MeshQ: ${state.meshQueue}`;
+      targetInfo.textContent = "Цель: ---";
     }
 
     const inventoryEntries = Object.entries(state.inventory)
@@ -457,12 +492,18 @@ export function createGame(doc = document, win = window) {
 
       renderer.setWorldMeta(worldMeta);
       renderer.applyMeshUpdates(meshUpdates);
+      if (typeof renderer.setMobs === "function") {
+        renderer.setMobs(snapshot.mobs ?? []);
+      }
       buildHotbarUI(snapshot);
       updateHud(snapshot);
     },
     onFrame({ snapshot: nextSnapshot, meshUpdates }) {
       snapshot = nextSnapshot;
       renderer.applyMeshUpdates(meshUpdates);
+      if (typeof renderer.setMobs === "function") {
+        renderer.setMobs(snapshot.mobs ?? []);
+      }
     },
   });
 

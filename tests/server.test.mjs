@@ -162,7 +162,9 @@ test("server spawns hostile mobs and applies contact damage", () => {
       aggroRadius: 12,
       attackRadius: 1.8,
       attackDamage: 2,
-      attackCooldown: 0.15,
+      attackCooldown: 0.25,
+      attackWindup: 0.1,
+      playerHurtCooldown: 0.25,
       spawnRadiusMin: 1.2,
       spawnRadiusMax: 1.8,
       spawnInterval: 0.05,
@@ -181,7 +183,7 @@ test("server spawns hostile mobs and applies contact damage", () => {
 
   let sawMob = false;
   let minHealth = PLAYER.maxHealth;
-  for (let i = 0; i < 240; i += 1) {
+  for (let i = 0; i < 320; i += 1) {
     server.tick(0.05);
     const snapshot = server.getSnapshot();
     sawMob = sawMob || snapshot.mobs.length > 0;
@@ -191,4 +193,66 @@ test("server spawns hostile mobs and applies contact damage", () => {
 
   assert.equal(sawMob, true);
   assert.equal(minHealth < PLAYER.maxHealth, true);
+});
+
+test("server mobs are stopped by built walls and cannot hit through them", () => {
+  const storage = createMemoryStorage();
+  const centerX = 28;
+  const centerY = 12;
+  const centerZ = 28;
+  const server = createTestServer({
+    storage,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: {
+      maxCount: 2,
+      speed: 1.6,
+      aggroRadius: 14,
+      attackRadius: 1.8,
+      attackDamage: 6,
+      attackCooldown: 0.2,
+      attackWindup: 0.05,
+      playerHurtCooldown: 0.05,
+      spawnRadiusMin: 2.4,
+      spawnRadiusMax: 2.8,
+      spawnInterval: 0.05,
+      maxHealth: 8,
+    },
+  });
+
+  for (let z = centerZ - 6; z <= centerZ + 6; z += 1) {
+    for (let x = centerX - 6; x <= centerX + 6; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  // Two-block high perimeter wall around player cell.
+  for (let z = centerZ - 1; z <= centerZ + 1; z += 1) {
+    for (let x = centerX - 1; x <= centerX + 1; x += 1) {
+      const perimeter = x === centerX - 1 || x === centerX + 1 || z === centerZ - 1 || z === centerZ + 1;
+      if (!perimeter) continue;
+      server.world.setBlock(x, centerY, z, BLOCK.STONE, false);
+      server.world.setBlock(x, centerY + 1, z, BLOCK.STONE, false);
+    }
+  }
+
+  let sawMob = false;
+  let minHealth = PLAYER.maxHealth;
+  for (let i = 0; i < 420; i += 1) {
+    server.tick(0.05);
+    const snapshot = server.getSnapshot();
+    sawMob = sawMob || snapshot.mobs.length > 0;
+    minHealth = Math.min(minHealth, snapshot.player.health);
+  }
+
+  assert.equal(sawMob, true);
+  assert.equal(minHealth, PLAYER.maxHealth);
 });

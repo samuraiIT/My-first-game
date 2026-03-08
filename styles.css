@@ -55,11 +55,43 @@ body {
 }
 
 #statusText,
+#quickStats,
 #hintText,
 #inventoryText,
 #craftText {
   margin: 0;
   line-height: 1.35;
+}
+
+#quickStats {
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(142, 241, 175, 0.36);
+  background: rgba(125, 225, 158, 0.16);
+  color: #cfffdb;
+  font-weight: 700;
+  font-size: 0.88rem;
+  letter-spacing: 0.01em;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+#quickStats.danger-low {
+  border-color: rgba(142, 241, 175, 0.36);
+  background: rgba(125, 225, 158, 0.16);
+  color: #cfffdb;
+}
+
+#quickStats.danger-medium {
+  border-color: rgba(255, 217, 112, 0.45);
+  background: rgba(255, 201, 87, 0.18);
+  color: #ffe6ac;
+}
+
+#quickStats.danger-high {
+  border-color: rgba(255, 128, 128, 0.52);
+  background: rgba(255, 99, 99, 0.22);
+  color: #ffd0d0;
 }
 
 #hintText,
@@ -111,10 +143,10 @@ body {
   left: 50%;
   bottom: 102px;
   transform: translateX(-50%);
-  padding: 6px 10px;
+  padding: 7px 12px;
   border-radius: 8px;
   border: 1px solid var(--hud-border);
-  background: rgba(0, 0, 0, 0.38);
+  background: rgba(0, 0, 0, 0.44);
   font-size: 0.92rem;
 }
 

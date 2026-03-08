@@ -149,6 +149,89 @@ function skyColor(dayTime) {
   return [r, g, b];
 }
 
+function pushVertex(verts, x, y, z, r, g, b) {
+  verts.push(x, y, z, r, g, b);
+}
+
+function pushQuad(verts, p0, p1, p2, p3, color) {
+  const [r, g, b] = color;
+  pushVertex(verts, p0[0], p0[1], p0[2], r, g, b);
+  pushVertex(verts, p1[0], p1[1], p1[2], r, g, b);
+  pushVertex(verts, p2[0], p2[1], p2[2], r, g, b);
+
+  pushVertex(verts, p0[0], p0[1], p0[2], r, g, b);
+  pushVertex(verts, p2[0], p2[1], p2[2], r, g, b);
+  pushVertex(verts, p3[0], p3[1], p3[2], r, g, b);
+}
+
+function appendMobBox(verts, mob, timeSec) {
+  const speed = Math.max(0, mob._speed ?? 0);
+  const stride = Math.min(1, speed / 2.6);
+  const phase = timeSec * (2.3 + stride * 7.2) + mob.id * 1.371;
+  const bob = Math.sin(phase) * (0.012 + stride * 0.05);
+  const sway = Math.cos(phase * 0.7) * (0.006 + stride * 0.03);
+  const width = 0.28 + Math.sin(phase * 0.45) * 0.01;
+  const height = 1.52 + Math.cos(phase * 0.6) * 0.025;
+  const hpRatio = Math.max(0.25, Math.min(1, (mob.health ?? 12) / (mob.maxHealth ?? 12)));
+  const hurtTint = 0.75 + hpRatio * 0.25;
+
+  const minX = mob.x - width + sway;
+  const maxX = mob.x + width + sway;
+  const minY = mob.y + bob;
+  const maxY = mob.y + bob + height;
+  const minZ = mob.z - width;
+  const maxZ = mob.z + width;
+
+  pushQuad(
+    verts,
+    [minX, maxY, minZ],
+    [maxX, maxY, minZ],
+    [maxX, maxY, maxZ],
+    [minX, maxY, maxZ],
+    [0.96 * hurtTint, 0.36 * hpRatio, 0.34 * hpRatio],
+  );
+  pushQuad(
+    verts,
+    [minX, minY, maxZ],
+    [maxX, minY, maxZ],
+    [maxX, minY, minZ],
+    [minX, minY, minZ],
+    [0.55 * hurtTint, 0.14 * hpRatio, 0.14 * hpRatio],
+  );
+  pushQuad(
+    verts,
+    [minX, minY, maxZ],
+    [maxX, minY, maxZ],
+    [maxX, maxY, maxZ],
+    [minX, maxY, maxZ],
+    [0.84 * hurtTint, 0.2 * hpRatio, 0.18 * hpRatio],
+  );
+  pushQuad(
+    verts,
+    [maxX, minY, minZ],
+    [minX, minY, minZ],
+    [minX, maxY, minZ],
+    [maxX, maxY, minZ],
+    [0.76 * hurtTint, 0.18 * hpRatio, 0.17 * hpRatio],
+  );
+  pushQuad(
+    verts,
+    [minX, minY, minZ],
+    [minX, minY, maxZ],
+    [minX, maxY, maxZ],
+    [minX, maxY, minZ],
+    [0.69 * hurtTint, 0.15 * hpRatio, 0.15 * hpRatio],
+  );
+  pushQuad(
+    verts,
+    [maxX, minY, maxZ],
+    [maxX, minY, minZ],
+    [maxX, maxY, minZ],
+    [maxX, maxY, maxZ],
+    [0.69 * hurtTint, 0.15 * hpRatio, 0.15 * hpRatio],
+  );
+}
+
 export function createWebGLRenderer(canvas) {
   const gl = canvas.getContext("webgl", {
     antialias: false,
@@ -179,6 +262,10 @@ export function createWebGLRenderer(canvas) {
   gl.depthFunc(gl.LEQUAL);
 
   const buffers = new Map();
+  const mobBuffer = gl.createBuffer();
+  const mobMotion = new Map();
+  let mobList = [];
+  let mobVertexCount = 0;
   let projection = perspectiveMatrix(RENDER.fovDeg, 1, RENDER.near, RENDER.far);
   let worldMeta = null;
   const postFx = {
@@ -237,6 +324,47 @@ export function createWebGLRenderer(canvas) {
     }
   }
 
+  function rebuildMobBuffer(timeSec) {
+    const verts = [];
+    for (const mob of mobList) {
+      appendMobBox(verts, mob, timeSec);
+    }
+
+    mobVertexCount = verts.length / 6;
+    gl.bindBuffer(gl.ARRAY_BUFFER, mobBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+  }
+
+  function setMobs(mobs = []) {
+    const nowSec = performance.now() * 0.001;
+    const nextList = [];
+    const keepIds = new Set();
+
+    for (const mob of mobs) {
+      const prev = mobMotion.get(mob.id);
+      let speed = 0;
+      if (prev) {
+        const dt = Math.max(0.001, nowSec - prev.t);
+        speed = Math.hypot(mob.x - prev.x, mob.z - prev.z) / dt;
+      }
+
+      mobMotion.set(mob.id, { x: mob.x, z: mob.z, t: nowSec });
+      keepIds.add(mob.id);
+      nextList.push({ ...mob, _speed: speed });
+    }
+
+    for (const mobId of [...mobMotion.keys()]) {
+      if (!keepIds.has(mobId)) {
+        mobMotion.delete(mobId);
+      }
+    }
+
+    mobList = nextList;
+    if (mobList.length === 0) {
+      mobVertexCount = 0;
+    }
+  }
+
   function resize(width, height, dpr = globalThis.devicePixelRatio || 1) {
     const w = Math.max(1, Math.floor(width * dpr));
     const h = Math.max(1, Math.floor(height * dpr));
@@ -289,11 +417,28 @@ export function createWebGLRenderer(canvas) {
 
       gl.drawArrays(gl.TRIANGLES, 0, meshRef.vertexCount);
     }
+
+    if (mobList.length > 0) {
+      rebuildMobBuffer(performance.now() * 0.001);
+    }
+
+    if (mobVertexCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mobBuffer);
+
+      gl.enableVertexAttribArray(aPosition);
+      gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 24, 0);
+
+      gl.enableVertexAttribArray(aColor);
+      gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, 24, 12);
+
+      gl.drawArrays(gl.TRIANGLES, 0, mobVertexCount);
+    }
   }
 
   return {
     setWorldMeta,
     applyMeshUpdates,
+    setMobs,
     resize,
     render,
     setPostFxOptions,

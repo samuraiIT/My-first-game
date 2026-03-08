@@ -75,6 +75,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     air: PLAYER.maxAirSeconds,
     drownTimer: 0,
     regenTimer: 0,
+    hurtCooldown: 0,
   };
 
   const savedPlayer = initialPlayerState ?? loadPlayerState(storage);
@@ -143,6 +144,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     player.air = PLAYER.maxAirSeconds;
     player.drownTimer = 0;
     player.regenTimer = 0;
+    player.hurtCooldown = 0;
     if (message) {
       craftMessage = message;
     }
@@ -169,6 +171,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   function updateVitals(dt) {
     const drownInterval = Math.max(0.05, PLAYER.drownDamageInterval);
     const regenInterval = Math.max(0.05, PLAYER.regenInterval);
+    player.hurtCooldown = Math.max(0, player.hurtCooldown - dt);
 
     if (isHeadUnderwater()) {
       player.air = Math.max(0, player.air - dt);
@@ -217,6 +220,76 @@ export function createLocalServer(optionsOrStorage = {}) {
     return null;
   }
 
+  function findWalkableSurfaceNearY(x, z, aroundSurfaceY) {
+    if (!world.inBounds(x, 1, z)) return null;
+
+    const minY = clamp(Math.floor(aroundSurfaceY - mobConfig.dropDown), 1, WORLD.sizeY - 3);
+    const maxY = clamp(Math.floor(aroundSurfaceY + mobConfig.stepUp), 1, WORLD.sizeY - 3);
+
+    for (let y = maxY; y >= minY; y -= 1) {
+      const ground = world.getBlock(x, y, z);
+      if (!BLOCK_DEF[ground].solid) continue;
+
+      const body = world.getBlock(x, y + 1, z);
+      const head = world.getBlock(x, y + 2, z);
+      if (BLOCK_DEF[body].solid || BLOCK_DEF[head].solid) continue;
+      return y;
+    }
+
+    return null;
+  }
+
+  function mobCollidesAt(px, py, pz) {
+    const minX = Math.floor(px - mobConfig.radius);
+    const maxX = Math.floor(px + mobConfig.radius);
+    const minY = Math.floor(py);
+    const maxY = Math.floor(py + mobConfig.height - 0.001);
+    const minZ = Math.floor(pz - mobConfig.radius);
+    const maxZ = Math.floor(pz + mobConfig.radius);
+
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let z = minZ; z <= maxZ; z += 1) {
+        for (let x = minX; x <= maxX; x += 1) {
+          const block = world.getBlock(x, y, z);
+          if (BLOCK_DEF[block].solid) return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  const mobRaycastHit = {
+    hit: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    nx: 0,
+    ny: 0,
+    nz: 0,
+    block: BLOCK.AIR,
+    distance: 0,
+  };
+
+  function hasMobLineOfSightToPlayer(mob) {
+    const sx = mob.x;
+    const sy = mob.y + mobConfig.height * 0.72;
+    const sz = mob.z;
+
+    const tx = player.x;
+    const ty = player.y + PLAYER.eyeHeight * 0.7;
+    const tz = player.z;
+
+    const dx = tx - sx;
+    const dy = ty - sy;
+    const dz = tz - sz;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist <= 0.001) return true;
+
+    raycastVoxel(world, sx, sy, sz, dx / dist, dy / dist, dz / dist, dist, mobRaycastHit, true);
+    return !mobRaycastHit.hit;
+  }
+
   function spawnMobNearPlayer() {
     if (mobs.length >= mobConfig.maxCount) return false;
 
@@ -239,12 +312,76 @@ export function createLocalServer(optionsOrStorage = {}) {
         y: surfaceY + 1,
         z: mz,
         health: mobConfig.maxHealth,
-        attackCooldown: 0,
+        attackCooldown: 0.45 + random() * 0.55,
+        attackCharge: 0,
+        stunTimer: 0,
+        air: mobConfig.maxAirSeconds,
+        drownTimer: 0,
       });
       return true;
     }
 
     return false;
+  }
+
+  function moveMobBy(mob, deltaX, deltaZ) {
+    const total = Math.hypot(deltaX, deltaZ);
+    if (total <= 0.00001) return false;
+
+    const steps = Math.max(1, Math.ceil(total / 0.16));
+    const sx = deltaX / steps;
+    const sz = deltaZ / steps;
+    let moved = false;
+
+    for (let step = 0; step < steps; step += 1) {
+      const nx = mob.x + sx;
+      const nz = mob.z + sz;
+      const baseSurfaceY = mob.y - 1;
+      const nextSurfaceY = findWalkableSurfaceNearY(Math.floor(nx), Math.floor(nz), baseSurfaceY);
+      if (nextSurfaceY === null) break;
+
+      const ny = nextSurfaceY + 1;
+      if (mobCollidesAt(nx, ny, nz)) break;
+
+      const drop = baseSurfaceY - nextSurfaceY;
+      if (drop > mobConfig.fallDamageThreshold) {
+        const damage = Math.floor((drop - mobConfig.fallDamageThreshold) * mobConfig.fallDamageScale);
+        if (damage > 0) {
+          mob.health -= damage;
+          if (mob.health <= 0) {
+            return true;
+          }
+        }
+      }
+
+      mob.x = nx;
+      mob.y = ny;
+      mob.z = nz;
+      moved = true;
+    }
+
+    return moved;
+  }
+
+  function updateMobEnvironment(mob, dt) {
+    const headBlock = world.getBlock(Math.floor(mob.x), Math.floor(mob.y + mobConfig.height * 0.75), Math.floor(mob.z));
+    const drownInterval = Math.max(0.05, mobConfig.drownDamageInterval);
+
+    if (headBlock === BLOCK.WATER) {
+      mob.air = Math.max(0, mob.air - dt);
+      if (mob.air <= 0) {
+        mob.drownTimer += dt;
+        while (mob.drownTimer >= drownInterval) {
+          mob.health -= Math.max(1, Math.floor(mobConfig.drownDamage));
+          mob.drownTimer -= drownInterval;
+        }
+      }
+      return mobConfig.waterSpeedMultiplier;
+    }
+
+    mob.air = mobConfig.maxAirSeconds;
+    mob.drownTimer = 0;
+    return 1;
   }
 
   function updateMobs(dt) {
@@ -257,30 +394,54 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     const damage = Math.max(1, Math.floor(mobConfig.attackDamage));
     const attackCooldown = Math.max(0.2, mobConfig.attackCooldown);
+    const attackWindup = Math.max(0.05, mobConfig.attackWindup);
+    const playerHurtCooldown = Math.max(0.1, mobConfig.playerHurtCooldown);
+
     for (let i = mobs.length - 1; i >= 0; i -= 1) {
       const mob = mobs[i];
       mob.attackCooldown = Math.max(0, mob.attackCooldown - dt);
+      mob.stunTimer = Math.max(0, mob.stunTimer - dt);
 
-      const dx = player.x - mob.x;
-      const dz = player.z - mob.z;
+      const speedMul = updateMobEnvironment(mob, dt);
+      if (mob.health <= 0) {
+        mobs.splice(i, 1);
+        continue;
+      }
+
+      let dx = player.x - mob.x;
+      let dz = player.z - mob.z;
       const distXZ = Math.hypot(dx, dz);
 
-      if (distXZ > 0.01 && distXZ <= mobConfig.aggroRadius) {
-        const step = Math.min(mobConfig.speed * dt, distXZ);
-        mob.x += (dx / distXZ) * step;
-        mob.z += (dz / distXZ) * step;
-
-        const surfaceY = findWalkableSurfaceY(Math.floor(mob.x), Math.floor(mob.z));
-        if (surfaceY !== null) {
-          mob.y = surfaceY + 1;
+      if (mob.stunTimer <= 0 && distXZ > mobConfig.attackRadius * 0.86 && distXZ <= mobConfig.aggroRadius) {
+        const moveDist = Math.min(mobConfig.speed * speedMul * dt, distXZ);
+        if (moveDist > 0.001 && distXZ > 0.001) {
+          moveMobBy(mob, (dx / distXZ) * moveDist, (dz / distXZ) * moveDist);
         }
       }
 
-      const dy = player.y - mob.y;
+      dx = player.x - mob.x;
+      dz = player.z - mob.z;
+      const dy = player.y + PLAYER.eyeHeight * 0.7 - (mob.y + mobConfig.height * 0.72);
       const dist3 = Math.hypot(dx, dy, dz);
-      if (dist3 <= mobConfig.attackRadius && mob.attackCooldown <= 0) {
-        applyDamage(damage, "Вас убил моб");
-        mob.attackCooldown = attackCooldown;
+      const canMelee = dist3 <= mobConfig.attackRadius && Math.abs(dy) <= 1.6;
+      const hasSight = canMelee ? hasMobLineOfSightToPlayer(mob) : false;
+
+      if (canMelee && hasSight && mob.attackCooldown <= 0) {
+        mob.attackCharge += dt;
+        if (mob.attackCharge >= attackWindup) {
+          if (player.hurtCooldown <= 0) {
+            applyDamage(damage, "Вас убил моб");
+            player.hurtCooldown = playerHurtCooldown;
+          }
+          mob.attackCharge = 0;
+          mob.attackCooldown = attackCooldown * (0.9 + random() * 0.25);
+        }
+      } else {
+        mob.attackCharge = Math.max(0, mob.attackCharge - dt * 1.8);
+      }
+
+      if (mob.health <= 0) {
+        mobs.splice(i, 1);
       }
     }
   }
@@ -497,6 +658,18 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     const mob = mobs[bestIndex];
     mob.health -= 4;
+    mob.attackCharge = 0;
+    mob.attackCooldown = Math.max(mob.attackCooldown, 0.3);
+    mob.stunTimer = Math.max(mob.stunTimer, mobConfig.hitStun);
+
+    const awayX = mob.x - player.x;
+    const awayZ = mob.z - player.z;
+    const awayLen = Math.hypot(awayX, awayZ);
+    if (awayLen > 0.0001) {
+      const knock = Math.max(0, mobConfig.hitKnockback);
+      moveMobBy(mob, (awayX / awayLen) * knock, (awayZ / awayLen) * knock);
+    }
+
     if (mob.health <= 0) {
       mobs.splice(bestIndex, 1);
       craftMessage = "Моб побежден";
@@ -617,6 +790,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         y: mob.y,
         z: mob.z,
         health: mob.health,
+        maxHealth: mobConfig.maxHealth,
       })),
       meshQueue: world.getDirtyChunkCount(),
     };
