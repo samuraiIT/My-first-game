@@ -11,6 +11,10 @@
       <canvas id="gameCanvas" aria-label="Voxel game canvas"></canvas>
 
       <section id="hud" aria-live="polite">
+        <div id="skyLayer" aria-hidden="true">
+          <div id="starField"></div>
+          <div id="moonDisc"></div>
+        </div>
         <div id="sunDisc" aria-hidden="true"></div>
         <div id="topBar">
           <p id="statusText">Нажми на экран для захвата мыши</p>
@@ -29,6 +33,10 @@
 
         <div id="crosshair" aria-hidden="true"></div>
 
+        <div id="actionCooldown" aria-hidden="true">
+          <div id="actionCooldownFill"></div>
+        </div>
+
         <div id="targetInfo">Цель: ---</div>
 
         <div id="vitalsBar" aria-hidden="true">
@@ -41,6 +49,11 @@
         </div>
 
         <div id="hotbar" aria-label="Панель блоков"></div>
+        <div id="hudCompass">
+          <span id="compassText">N</span>
+          <span id="coordsText">x:0 y:0 z:0</span>
+        </div>
+        <canvas id="radarCanvas" width="180" height="180" aria-label="Радар мобов и локаций"></canvas>
         <div id="heldItem" aria-hidden="true"></div>
       </section>
 

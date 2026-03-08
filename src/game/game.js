@@ -68,10 +68,16 @@ export function createGame(doc = document, win = window) {
   const craftText = doc.getElementById("craftText");
   const locationText = doc.getElementById("locationText");
   const sunDisc = doc.getElementById("sunDisc");
+  const moonDisc = doc.getElementById("moonDisc");
+  const starField = doc.getElementById("starField");
   const heartsRow = doc.getElementById("heartsRow");
   const hungerRow = doc.getElementById("hungerRow");
   const xpFill = doc.getElementById("xpFill");
   const xpLabel = doc.getElementById("xpLabel");
+  const actionCooldownFill = doc.getElementById("actionCooldownFill");
+  const compassText = doc.getElementById("compassText");
+  const coordsText = doc.getElementById("coordsText");
+  const radarCanvas = doc.getElementById("radarCanvas");
   const heldItem = doc.getElementById("heldItem");
   const settingsPanel = doc.getElementById("settingsPanel");
   const tabControlsBtn = doc.getElementById("tabControlsBtn");
@@ -133,6 +139,7 @@ export function createGame(doc = document, win = window) {
 
   const renderer = createWebGLRenderer(canvas);
   const loadedSettings = loadGameSettingsSafe(win.localStorage);
+  const radarCtx = radarCanvas?.getContext?.("2d") ?? null;
 
   let snapshot = null;
   let renderCamera = null;
@@ -172,6 +179,8 @@ export function createGame(doc = document, win = window) {
   let settingsSnapshot = null;
   let settingsDirty = false;
   let closeConfirmOpen = false;
+  let radarVisible = true;
+  let starsSeeded = false;
 
   function normalizeFogRange() {
     fogNear = clampSetting("fogNear", fogNear);
@@ -179,6 +188,37 @@ export function createGame(doc = document, win = window) {
     if (fogFar <= fogNear + 1) {
       fogFar = clampSetting("fogFar", fogNear + 1);
     }
+  }
+
+  function headingFromYaw(yawRad) {
+    const headingRad = Math.atan2(Math.sin(yawRad), -Math.cos(yawRad));
+    return ((headingRad * 180) / Math.PI + 360) % 360;
+  }
+
+  function headingLabel(headingDeg) {
+    const labels = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    const index = Math.round(headingDeg / 45) % labels.length;
+    return labels[index];
+  }
+
+  function seedStarField() {
+    if (!starField || starsSeeded) return;
+    starsSeeded = true;
+    const count = 72;
+    for (let i = 0; i < count; i += 1) {
+      const dot = doc.createElement("span");
+      dot.className = "star-dot";
+      dot.style.left = `${(Math.random() * 100).toFixed(2)}%`;
+      dot.style.top = `${(Math.random() * 58).toFixed(2)}%`;
+      dot.style.opacity = (0.42 + Math.random() * 0.58).toFixed(2);
+      dot.style.transform = `scale(${(0.6 + Math.random() * 0.9).toFixed(2)})`;
+      starField.append(dot);
+    }
+  }
+
+  function refreshRadarVisibility() {
+    if (!radarCanvas) return;
+    radarCanvas.style.display = radarVisible ? "block" : "none";
   }
 
   function currentSettings() {
@@ -271,7 +311,7 @@ export function createGame(doc = document, win = window) {
   function refreshHintText() {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
-      "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | [ / ]: mouse sens | " +
+      "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | M: radar | [ / ]: mouse sens | " +
       "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: блок | Z/X/C: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
@@ -535,6 +575,25 @@ export function createGame(doc = document, win = window) {
       xpLabel.textContent = `Lv ${xpLevel}`;
     }
 
+    if (actionCooldownFill) {
+      const actionCooldown = Number.isFinite(state.player?.actionCooldown) ? state.player.actionCooldown : 0;
+      const actionCooldownMax = Number.isFinite(state.player?.actionCooldownMax) ? state.player.actionCooldownMax : 0.12;
+      const ratio = clamp(1 - actionCooldown / Math.max(0.001, actionCooldownMax), 0, 1);
+      actionCooldownFill.style.transform = `scaleX(${ratio.toFixed(3)})`;
+      actionCooldownFill.style.opacity = (0.3 + ratio * 0.7).toFixed(2);
+    }
+
+    const headingDeg = headingFromYaw(state.player?.yaw ?? 0);
+    if (compassText) {
+      compassText.textContent = `${headingLabel(headingDeg)} ${Math.round(headingDeg)}°`;
+    }
+    if (coordsText) {
+      const px = Math.floor(state.player?.x ?? 0);
+      const py = Math.floor(state.player?.y ?? 0);
+      const pz = Math.floor(state.player?.z ?? 0);
+      coordsText.textContent = `x:${px} y:${py} z:${pz}`;
+    }
+
     const signature = hotbarSignature(state);
     if (signature !== lastHotbarSignature) {
       buildHotbarUI(state);
@@ -572,6 +631,18 @@ export function createGame(doc = document, win = window) {
       sunDisc.style.top = `${clamp(y, 8, 28).toFixed(2)}%`;
       sunDisc.style.opacity = (0.4 + daylight * 0.6).toFixed(2);
       sunDisc.style.filter = `saturate(${(0.7 + daylight * 0.5).toFixed(2)})`;
+
+      if (moonDisc) {
+        const moonX = (x + 50) % 100;
+        const moonY = 18 - Math.sin((t + 0.25) * Math.PI * 2) * 9;
+        moonDisc.style.left = `${moonX.toFixed(2)}%`;
+        moonDisc.style.top = `${clamp(moonY, 8, 30).toFixed(2)}%`;
+        moonDisc.style.opacity = ((1 - daylight) * 0.9).toFixed(2);
+      }
+      if (starField) {
+        const night = clamp((0.52 - daylight) / 0.52, 0, 1);
+        starField.style.opacity = (night * 0.88).toFixed(2);
+      }
     }
 
     if (heldItem) {
@@ -582,6 +653,98 @@ export function createGame(doc = document, win = window) {
       heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.96) 0%, rgba(235, 235, 235, 0.92) 42%, rgba(92, 92, 92, 0.88) 100%)`;
       heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-12deg)`;
     }
+  }
+
+  function drawRadar(state) {
+    if (!radarCtx || !radarCanvas || !radarVisible || !state?.player) return;
+    const ctx = radarCtx;
+    const w = radarCanvas.width;
+    const h = radarCanvas.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const radius = Math.min(w, h) * 0.5 - 6;
+    const range = 34;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(8, 15, 22, 0.62)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(184, 220, 255, 0.28)";
+    ctx.lineWidth = 1;
+    for (const mul of [0.33, 0.66, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * mul, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.stroke();
+
+    const yaw = state.player.yaw ?? 0;
+    const cosYaw = Math.cos(-yaw);
+    const sinYaw = Math.sin(-yaw);
+
+    const project = (wx, wz) => {
+      const dx = wx - state.player.x;
+      const dz = wz - state.player.z;
+      const rx = dx * cosYaw - dz * sinYaw;
+      const rz = dx * sinYaw + dz * cosYaw;
+      const sx = cx + (rx / range) * radius;
+      const sy = cy - (rz / range) * radius;
+      const fromCenter = Math.hypot(sx - cx, sy - cy);
+      if (fromCenter > radius - 2) return null;
+      return [sx, sy];
+    };
+
+    if (Array.isArray(worldLocations)) {
+      for (const loc of worldLocations) {
+        const p = project(loc.x, loc.z);
+        if (!p) continue;
+        const color =
+          loc.type === "castle"
+            ? "rgba(255, 210, 132, 0.95)"
+            : loc.type === "village"
+              ? "rgba(151, 241, 180, 0.95)"
+              : "rgba(160, 198, 255, 0.95)";
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(p[0] - 2), Math.round(p[1] - 2), 4, 4);
+      }
+    }
+
+    if (Array.isArray(state.passives)) {
+      ctx.fillStyle = "rgba(149, 241, 161, 0.9)";
+      for (const entity of state.passives) {
+        const p = project(entity.x, entity.z);
+        if (!p) continue;
+        ctx.fillRect(Math.round(p[0] - 1), Math.round(p[1] - 1), 2, 2);
+      }
+    }
+
+    if (Array.isArray(state.mobs)) {
+      ctx.fillStyle = "rgba(255, 124, 124, 0.95)";
+      for (const mob of state.mobs) {
+        const p = project(mob.x, mob.z);
+        if (!p) continue;
+        ctx.fillRect(Math.round(p[0] - 2), Math.round(p[1] - 2), 4, 4);
+      }
+    }
+
+    ctx.fillStyle = "rgba(235, 245, 255, 1)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 8);
+    ctx.lineTo(cx - 3, cy - 3);
+    ctx.lineTo(cx + 3, cy - 3);
+    ctx.closePath();
+    ctx.fill();
   }
 
   function lockPointer() {
@@ -745,6 +908,10 @@ export function createGame(doc = document, win = window) {
       if (code === "KeyI") {
         applySettingsPatch({ invertY: !invertY });
       }
+      if (code === "KeyM") {
+        radarVisible = !radarVisible;
+        refreshRadarVisibility();
+      }
       if (code === "BracketLeft") {
         applySettingsPatch({ mouseSensitivity: mouseSensitivity - 0.0002 });
       }
@@ -836,6 +1003,7 @@ export function createGame(doc = document, win = window) {
 
       updateHud(snapshot);
       updateSceneOverlays(snapshot);
+      drawRadar(snapshot);
     }
 
     requestAnimationFrame(tick);
@@ -846,6 +1014,8 @@ export function createGame(doc = document, win = window) {
     win.addEventListener("resize", onResize);
 
     applyRenderSettings();
+    seedStarField();
+    refreshRadarVisibility();
     setupInput();
     setupSettingsControls();
     refreshHintText();

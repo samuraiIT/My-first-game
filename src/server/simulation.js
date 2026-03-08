@@ -171,6 +171,9 @@ export function createLocalServer(optionsOrStorage = {}) {
     placing: false,
   };
 
+  const BREAK_ACTION_COOLDOWN = 0.12;
+  const PLACE_ACTION_COOLDOWN = 0.14;
+
   let selectedHotbar = 0;
   let breakCooldown = 0;
   let placeCooldown = 0;
@@ -1363,12 +1366,12 @@ export function createLocalServer(optionsOrStorage = {}) {
       } else {
         tryAttackMob();
       }
-      breakCooldown = 0.12;
+      breakCooldown = BREAK_ACTION_COOLDOWN;
     }
 
     if (input.placing && placeCooldown <= 0) {
       tryPlace();
-      placeCooldown = 0.14;
+      placeCooldown = PLACE_ACTION_COOLDOWN;
     }
 
     world.rebuildDirtyChunkMeshes(8);
@@ -1392,6 +1395,10 @@ export function createLocalServer(optionsOrStorage = {}) {
         xp: player.xp,
         xpLevel: player.xpLevel,
         xpToNext: player.xpLevel * 10,
+        actionCooldown: Math.max(0, breakCooldown),
+        actionCooldownMax: BREAK_ACTION_COOLDOWN,
+        placeCooldown: Math.max(0, placeCooldown),
+        placeCooldownMax: PLACE_ACTION_COOLDOWN,
       },
       target: {
         hit: target.hit,
