@@ -66,6 +66,7 @@ export function createGame(doc = document, win = window) {
   const hotbarRoot = doc.getElementById("hotbar");
   const inventoryText = doc.getElementById("inventoryText");
   const craftText = doc.getElementById("craftText");
+  const locationText = doc.getElementById("locationText");
   const settingsPanel = doc.getElementById("settingsPanel");
   const tabControlsBtn = doc.getElementById("tabControlsBtn");
   const tabGraphicsBtn = doc.getElementById("tabGraphicsBtn");
@@ -130,6 +131,7 @@ export function createGame(doc = document, win = window) {
   let snapshot = null;
   let renderCamera = null;
   let selectedHotbar = 0;
+  let worldLocations = [];
   let yaw = 0;
   let pitch = 0;
   let mouseSensitivity = clampSetting("mouseSensitivity", loadedSettings.mouseSensitivity ?? DEFAULT_SETTINGS.mouseSensitivity);
@@ -418,6 +420,28 @@ export function createGame(doc = document, win = window) {
     lastHotbarSignature = hotbarSignature(state);
   }
 
+  function nearestLocationForPlayer(playerState) {
+    if (!Array.isArray(worldLocations) || worldLocations.length === 0 || !playerState) return null;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const loc of worldLocations) {
+      const dx = loc.x - playerState.x;
+      const dz = loc.z - playerState.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < bestDist) {
+        best = loc;
+        bestDist = dist;
+      }
+    }
+
+    if (!best) return null;
+    return {
+      ...best,
+      dist: bestDist,
+    };
+  }
+
   function updateHud(state) {
     const hp = Number.isFinite(state.player?.health) ? state.player.health : PLAYER.maxHealth;
     const maxHp = Number.isFinite(state.player?.maxHealth) ? state.player.maxHealth : PLAYER.maxHealth;
@@ -429,6 +453,7 @@ export function createGame(doc = document, win = window) {
     const meshQueue = Number.isFinite(state.meshQueue) ? state.meshQueue : 0;
     const danger = computeDanger(state, hp, maxHp, air, maxAir);
     const siegePhase = state.siege?.phase === "night" ? "Ночь" : "День";
+    const nearestLocation = nearestLocationForPlayer(state.player);
 
     if (quickStats) {
       quickStats.classList.remove("danger-low", "danger-medium", "danger-high");
@@ -441,6 +466,15 @@ export function createGame(doc = document, win = window) {
       targetInfo.textContent = `Цель: ${blockName} @ ${state.target.x}, ${state.target.y}, ${state.target.z}`;
     } else {
       targetInfo.textContent = "Цель: ---";
+    }
+
+    if (locationText) {
+      if (nearestLocation) {
+        const dist = Math.round(nearestLocation.dist);
+        locationText.textContent = `Локация: ${nearestLocation.name} (${nearestLocation.type}) ~${dist}м`;
+      } else {
+        locationText.textContent = "Локация: ---";
+      }
     }
 
     const inventoryEntries = Object.entries(state.inventory)
@@ -480,6 +514,7 @@ export function createGame(doc = document, win = window) {
     win,
     onInit({ snapshot: initSnapshot, worldMeta, meshUpdates }) {
       snapshot = initSnapshot;
+      worldLocations = Array.isArray(worldMeta?.locations) ? worldMeta.locations : [];
       selectedHotbar = snapshot.selectedHotbar;
       yaw = snapshot.player.yaw;
       pitch = snapshot.player.pitch;

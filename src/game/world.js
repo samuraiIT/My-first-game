@@ -85,6 +85,7 @@ export function createWorldState(configOverrides = {}) {
   const chunkMeshVersion = new Uint32Array(totalChunks);
   const changedMeshChunks = new Set();
   const patches = new Map();
+  const locations = [];
 
   for (let i = 0; i < totalChunks; i += 1) {
     chunks[i] = new Uint8Array(chunkVolume);
@@ -198,6 +199,297 @@ export function createWorldState(configOverrides = {}) {
     return Math.floor(9 + blended * 19);
   }
 
+  function topGroundYAt(x, z) {
+    for (let y = config.sizeY - 2; y >= 1; y -= 1) {
+      const block = getBlock(x, y, z);
+      if (block === BLOCK.AIR || block === BLOCK.WATER || block === BLOCK.LEAVES || block === BLOCK.WOOD) continue;
+      return y;
+    }
+    return null;
+  }
+
+  function evaluateSite(cx, cz, radius) {
+    if (!inBounds(cx, 1, cz)) return null;
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let sumY = 0;
+    let samples = 0;
+
+    for (let dz = -radius; dz <= radius; dz += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const x = cx + dx;
+        const z = cz + dz;
+        if (!inBounds(x, 1, z)) return null;
+
+        const groundY = topGroundYAt(x, z);
+        if (groundY === null) return null;
+        const top = getBlock(x, groundY, z);
+        if (top === BLOCK.WATER) return null;
+
+        minY = Math.min(minY, groundY);
+        maxY = Math.max(maxY, groundY);
+        sumY += groundY;
+        samples += 1;
+      }
+    }
+
+    const spread = maxY - minY;
+    if (spread > 8) return null;
+
+    const avgY = Math.round(sumY / Math.max(1, samples));
+    if (avgY <= config.waterLevel + 1) return null;
+    return { baseY: avgY };
+  }
+
+  function isFarFromExistingLocations(cx, cz, minDistance) {
+    for (const loc of locations) {
+      const dx = loc.x - cx;
+      const dz = loc.z - cz;
+      if (Math.hypot(dx, dz) < minDistance) return false;
+    }
+    return true;
+  }
+
+  function registerLocation(type, name, x, y, z, radius) {
+    locations.push({
+      id: `${type}_${locations.length + 1}`,
+      type,
+      name,
+      x: x + 0.5,
+      y: y + 0.5,
+      z: z + 0.5,
+      radius,
+    });
+  }
+
+  function carveAirColumn(x, z, minY, maxY) {
+    for (let y = minY; y <= maxY; y += 1) {
+      if (!inBounds(x, y, z)) continue;
+      setBlock(x, y, z, BLOCK.AIR, false);
+    }
+  }
+
+  function placeCastleAt(cx, baseY, cz, name) {
+    const wallR = 6;
+    const towerR = 1;
+    const wallTop = baseY + 4;
+    const towerTop = baseY + 8;
+
+    if (!inBounds(cx - wallR - 2, 2, cz - wallR - 2)) return false;
+    if (!inBounds(cx + wallR + 2, config.sizeY - 2, cz + wallR + 2)) return false;
+
+    for (let z = cz - wallR - 2; z <= cz + wallR + 2; z += 1) {
+      for (let x = cx - wallR - 2; x <= cx + wallR + 2; x += 1) {
+        const groundY = topGroundYAt(x, z) ?? baseY - 2;
+        const fillTo = Math.max(baseY - 1, groundY);
+        for (let y = groundY; y <= fillTo; y += 1) {
+          setBlock(x, y, z, BLOCK.STONE, false);
+        }
+
+        carveAirColumn(x, z, baseY, Math.min(config.sizeY - 2, towerTop + 2));
+      }
+    }
+
+    for (let z = cz - wallR + 1; z <= cz + wallR - 1; z += 1) {
+      for (let x = cx - wallR + 1; x <= cx + wallR - 1; x += 1) {
+        setBlock(x, baseY, z, BLOCK.STONE, false);
+      }
+    }
+
+    for (let z = cz - wallR; z <= cz + wallR; z += 1) {
+      for (let x = cx - wallR; x <= cx + wallR; x += 1) {
+        const edge = x === cx - wallR || x === cx + wallR || z === cz - wallR || z === cz + wallR;
+        if (!edge) continue;
+
+        const gate = z === cz + wallR && Math.abs(x - cx) <= 1;
+        for (let y = baseY + 1; y <= wallTop; y += 1) {
+          if (gate && y <= baseY + 3) continue;
+          setBlock(x, y, z, BLOCK.STONE, false);
+        }
+      }
+    }
+
+    for (let z = cz - wallR; z <= cz + wallR; z += 1) {
+      for (let x = cx - wallR; x <= cx + wallR; x += 1) {
+        const edge = x === cx - wallR || x === cx + wallR || z === cz - wallR || z === cz + wallR;
+        if (!edge) continue;
+        if (((x + z) & 1) === 0) {
+          setBlock(x, wallTop + 1, z, BLOCK.STONE, false);
+        }
+      }
+    }
+
+    const corners = [
+      [cx - wallR, cz - wallR],
+      [cx + wallR, cz - wallR],
+      [cx - wallR, cz + wallR],
+      [cx + wallR, cz + wallR],
+    ];
+    for (const [tx, tz] of corners) {
+      for (let z = tz - towerR; z <= tz + towerR; z += 1) {
+        for (let x = tx - towerR; x <= tx + towerR; x += 1) {
+          for (let y = baseY + 1; y <= towerTop; y += 1) {
+            const isShell = x === tx - towerR || x === tx + towerR || z === tz - towerR || z === tz + towerR;
+            if (isShell) {
+              setBlock(x, y, z, BLOCK.STONE, false);
+            } else {
+              setBlock(x, y, z, BLOCK.AIR, false);
+            }
+          }
+          if (((x + z) & 1) === 0) {
+            setBlock(x, towerTop + 1, z, BLOCK.STONE, false);
+          }
+        }
+      }
+    }
+
+    const keepR = 2;
+    const keepTop = baseY + 6;
+    for (let z = cz - keepR; z <= cz + keepR; z += 1) {
+      for (let x = cx - keepR; x <= cx + keepR; x += 1) {
+        const edge = x === cx - keepR || x === cx + keepR || z === cz - keepR || z === cz + keepR;
+        for (let y = baseY + 1; y <= keepTop; y += 1) {
+          if (edge) {
+            setBlock(x, y, z, BLOCK.STONE, false);
+          } else {
+            setBlock(x, y, z, BLOCK.AIR, false);
+          }
+        }
+        if (((x + z) & 1) === 0) {
+          setBlock(x, keepTop + 1, z, BLOCK.PLANK, false);
+        }
+      }
+    }
+
+    for (let y = baseY + 1; y <= baseY + 3; y += 1) {
+      setBlock(cx, y, cz + keepR, BLOCK.AIR, false);
+    }
+
+    for (let z = cz + wallR; z <= cz + wallR + 3; z += 1) {
+      for (let x = cx - 1; x <= cx + 1; x += 1) {
+        setBlock(x, baseY, z, BLOCK.PLANK, false);
+      }
+    }
+
+    registerLocation("castle", name, cx, baseY + 1, cz, wallR + 4);
+    return true;
+  }
+
+  function placeOutpostAt(cx, baseY, cz, name) {
+    const r = 3;
+    if (!inBounds(cx - r - 1, 2, cz - r - 1)) return false;
+    if (!inBounds(cx + r + 1, config.sizeY - 2, cz + r + 1)) return false;
+
+    for (let z = cz - r - 1; z <= cz + r + 1; z += 1) {
+      for (let x = cx - r - 1; x <= cx + r + 1; x += 1) {
+        const groundY = topGroundYAt(x, z) ?? baseY - 1;
+        for (let y = groundY; y <= baseY - 1; y += 1) {
+          setBlock(x, y, z, BLOCK.DIRT, false);
+        }
+        carveAirColumn(x, z, baseY, baseY + 6);
+      }
+    }
+
+    for (let z = cz - r; z <= cz + r; z += 1) {
+      for (let x = cx - r; x <= cx + r; x += 1) {
+        setBlock(x, baseY, z, BLOCK.PLANK, false);
+      }
+    }
+
+    for (const [px, pz] of [
+      [cx - r, cz - r],
+      [cx + r, cz - r],
+      [cx - r, cz + r],
+      [cx + r, cz + r],
+    ]) {
+      for (let y = baseY + 1; y <= baseY + 4; y += 1) {
+        setBlock(px, y, pz, BLOCK.WOOD, false);
+      }
+    }
+
+    for (let z = cz - r; z <= cz + r; z += 1) {
+      for (let x = cx - r; x <= cx + r; x += 1) {
+        setBlock(x, baseY + 5, z, BLOCK.LEAVES, false);
+      }
+    }
+
+    registerLocation("outpost", name, cx, baseY + 1, cz, r + 3);
+    return true;
+  }
+
+  function generateLocationsAndCastles() {
+    locations.length = 0;
+
+    const castleNames = ["Северный замок", "Крепость утёса"];
+    const outpostNames = ["Лесной аванпост", "Дозорная башня", "Старая застава"];
+    let slot = 11;
+
+    for (const name of castleNames) {
+      let placed = false;
+      for (let attempt = 0; attempt < 18; attempt += 1) {
+        const rx = hash2D(slot + attempt * 7, slot * 3 + attempt, config.seed + 701);
+        const rz = hash2D(slot * 5 + attempt, slot + attempt * 11, config.seed + 907);
+        const cx = Math.floor(14 + rx * (config.sizeX - 28));
+        const cz = Math.floor(14 + rz * (config.sizeZ - 28));
+        if (!isFarFromExistingLocations(cx, cz, 24)) continue;
+
+        const site = evaluateSite(cx, cz, 8);
+        if (!site) continue;
+        if (placeCastleAt(cx, site.baseY + 1, cz, name)) {
+          placed = true;
+          break;
+        }
+      }
+
+      if (!placed) {
+        const fx = Math.floor(config.sizeX * (0.35 + (slot % 3) * 0.2));
+        const fz = Math.floor(config.sizeZ * (0.32 + (slot % 2) * 0.25));
+        const site = evaluateSite(fx, fz, 7);
+        if (site) {
+          placeCastleAt(fx, site.baseY + 1, fz, name);
+        }
+      }
+
+      slot += 13;
+    }
+
+    for (const name of outpostNames) {
+      for (let attempt = 0; attempt < 14; attempt += 1) {
+        const rx = hash2D(slot + attempt * 3, slot * 7 + attempt, config.seed + 1111);
+        const rz = hash2D(slot * 2 + attempt, slot * 13 + attempt * 5, config.seed + 1231);
+        const cx = Math.floor(10 + rx * (config.sizeX - 20));
+        const cz = Math.floor(10 + rz * (config.sizeZ - 20));
+        if (!isFarFromExistingLocations(cx, cz, 17)) continue;
+
+        const site = evaluateSite(cx, cz, 4);
+        if (!site) continue;
+        if (placeOutpostAt(cx, site.baseY + 1, cz, name)) break;
+      }
+      slot += 9;
+    }
+
+    if (!locations.some((loc) => loc.type === "castle")) {
+      const fx = Math.floor(config.sizeX * 0.68);
+      const fz = Math.floor(config.sizeZ * 0.34);
+      const forcedY = Math.max(config.waterLevel + 4, terrainHeightAt(fx, fz) + 1);
+      placeCastleAt(fx, forcedY, fz, "Королевский замок");
+    }
+
+    if (locations.length < 3) {
+      const fallbackOutposts = [
+        [Math.floor(config.sizeX * 0.22), Math.floor(config.sizeZ * 0.26), "Южный пост"],
+        [Math.floor(config.sizeX * 0.78), Math.floor(config.sizeZ * 0.74), "Северный пост"],
+      ];
+      for (const [ox, oz, name] of fallbackOutposts) {
+        if (!isFarFromExistingLocations(ox, oz, 13)) continue;
+        const outY = Math.max(config.waterLevel + 3, terrainHeightAt(ox, oz) + 1);
+        placeOutpostAt(ox, outY, oz, name);
+        if (locations.length >= 3) break;
+      }
+    }
+  }
+
   function generate() {
     for (let i = 0; i < totalChunks; i += 1) {
       chunks[i].fill(BLOCK.AIR);
@@ -266,6 +558,8 @@ export function createWorldState(configOverrides = {}) {
         }
       }
     }
+
+    generateLocationsAndCastles();
 
     for (let i = 0; i < totalChunks; i += 1) {
       baseChunks[i].set(chunks[i]);
@@ -574,6 +868,7 @@ export function createWorldState(configOverrides = {}) {
     getChunkAtWorld,
     chunkCoordsOfId,
     chunkIdOf,
+    getLocations: () => locations.map((loc) => ({ ...loc })),
     getWorldMeta: () => ({
       chunkSize,
       chunkCountX,
@@ -583,6 +878,7 @@ export function createWorldState(configOverrides = {}) {
       sizeX: config.sizeX,
       sizeY: config.sizeY,
       sizeZ: config.sizeZ,
+      locations: locations.map((loc) => ({ ...loc })),
     }),
     getDirtyChunkCount: () => dirtyChunks.size,
   };

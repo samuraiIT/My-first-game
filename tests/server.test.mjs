@@ -268,6 +268,70 @@ test("server siege mode: night is aggressive, day is passive", () => {
   assert.equal(nightMinHealth < PLAYER.maxHealth, true);
 });
 
+test("server builder mobs construct siege mini-castles at night", () => {
+  const centerX = 34;
+  const centerY = 12;
+  const centerZ = 34;
+  const server = createTestServer({
+    initialDayTime: 0.75,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: {
+      maxCount: 1,
+      speed: 1,
+      aggroRadius: 16,
+      attackRadius: 1.7,
+      attackDamage: 2,
+      attackCooldown: 0.4,
+      attackWindup: 0.08,
+      playerHurtCooldown: 0.15,
+      spawnRadiusMin: 3.5,
+      spawnRadiusMax: 4.2,
+      spawnInterval: 0.05,
+      maxHealth: 10,
+      buildersEnabled: true,
+      builderChance: 1,
+      buildCooldownMin: 0.05,
+      buildCooldownMax: 0.09,
+      buildMaxPerMob: 20,
+      buildNightThreshold: 0.1,
+    },
+  });
+
+  for (let z = centerZ - 10; z <= centerZ + 10; z += 1) {
+    for (let x = centerX - 10; x <= centerX + 10; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y <= centerY + 7; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  let sawBuilder = false;
+  for (let i = 0; i < 360; i += 1) {
+    server.tick(0.05);
+    const snapshot = server.getSnapshot();
+    sawBuilder = sawBuilder || snapshot.mobs.some((mob) => mob.builder);
+  }
+
+  let builtStone = 0;
+  for (let z = centerZ - 9; z <= centerZ + 9; z += 1) {
+    for (let x = centerX - 9; x <= centerX + 9; x += 1) {
+      for (let y = centerY; y <= centerY + 6; y += 1) {
+        if (server.world.getBlock(x, y, z) === BLOCK.STONE) builtStone += 1;
+      }
+    }
+  }
+
+  assert.equal(sawBuilder, true);
+  assert.equal(builtStone >= 8, true);
+});
+
 test("server mobs are stopped by built walls and cannot hit through them", () => {
   const storage = createMemoryStorage();
   const centerX = 28;
@@ -328,4 +392,95 @@ test("server mobs are stopped by built walls and cannot hit through them", () =>
 
   assert.equal(sawMob, true);
   assert.equal(minHealth, PLAYER.maxHealth);
+});
+
+test("server builder assault ramps can breach fortified player walls at night", () => {
+  const centerX = 40;
+  const centerY = 12;
+  const centerZ = 40;
+  const server = createTestServer({
+    initialDayTime: 0.75,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: {
+      maxCount: 2,
+      speed: 1.5,
+      aggroRadius: 16,
+      attackRadius: 1.8,
+      attackDamage: 4,
+      attackCooldown: 0.22,
+      attackWindup: 0.06,
+      playerHurtCooldown: 0.1,
+      spawnRadiusMin: 2.5,
+      spawnRadiusMax: 3.1,
+      spawnInterval: 0.05,
+      maxHealth: 10,
+      buildersEnabled: true,
+      builderChance: 1,
+      buildCooldownMin: 0.04,
+      buildCooldownMax: 0.08,
+      buildMaxPerMob: 26,
+      buildNightThreshold: 0.1,
+      assaultEnabled: true,
+      assaultNightThreshold: 0.1,
+      assaultRequireFortification: true,
+    },
+  });
+
+  for (let z = centerZ - 9; z <= centerZ + 9; z += 1) {
+    for (let x = centerX - 9; x <= centerX + 9; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  for (let z = centerZ - 1; z <= centerZ + 1; z += 1) {
+    for (let x = centerX - 1; x <= centerX + 1; x += 1) {
+      const perimeter = x === centerX - 1 || x === centerX + 1 || z === centerZ - 1 || z === centerZ + 1;
+      if (!perimeter) continue;
+      server.world.setBlock(x, centerY, z, BLOCK.STONE, false);
+      server.world.setBlock(x, centerY + 1, z, BLOCK.STONE, false);
+    }
+  }
+
+  let sawBuilder = false;
+  let reachedInnerRing = false;
+  let minHealth = PLAYER.maxHealth;
+
+  for (let i = 0; i < 560; i += 1) {
+    server.tick(0.05);
+    const snapshot = server.getSnapshot();
+    sawBuilder = sawBuilder || snapshot.mobs.some((mob) => mob.builder);
+    minHealth = Math.min(minHealth, snapshot.player.health);
+
+    for (const mob of snapshot.mobs) {
+      const distToPlayerXZ = Math.hypot(mob.x - (centerX + 0.5), mob.z - (centerZ + 0.5));
+      if (distToPlayerXZ <= 1.35) {
+        reachedInnerRing = true;
+        break;
+      }
+    }
+  }
+
+  let highRampStone = 0;
+  for (let z = centerZ - 3; z <= centerZ + 3; z += 1) {
+    for (let x = centerX - 3; x <= centerX + 3; x += 1) {
+      for (let y = centerY + 2; y <= centerY + 4; y += 1) {
+        if (server.world.getBlock(x, y, z) === BLOCK.STONE) {
+          highRampStone += 1;
+        }
+      }
+    }
+  }
+
+  assert.equal(sawBuilder, true);
+  assert.equal(highRampStone >= 1, true);
+  assert.equal(reachedInnerRing || minHealth < PLAYER.maxHealth, true);
 });

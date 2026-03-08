@@ -90,3 +90,43 @@ test("findSpawn returns valid standable position", () => {
   assert.equal(above, BLOCK.AIR);
   assert.equal(below !== BLOCK.AIR && below !== BLOCK.WATER, true);
 });
+
+test("world meta exposes generated locations with at least one castle", () => {
+  const world = createWorldState({ seed: 934201 });
+  world.generate();
+
+  const meta = world.getWorldMeta();
+  assert.equal(Array.isArray(meta.locations), true);
+  assert.equal(meta.locations.length >= 3, true);
+  assert.equal(meta.locations.some((loc) => loc.type === "castle"), true);
+});
+
+test("generated castle has stone walls around its center", () => {
+  const world = createWorldState({ seed: 934201 });
+  world.generate();
+  const castle = world
+    .getWorldMeta()
+    .locations.find((loc) => loc.type === "castle");
+
+  assert.equal(!!castle, true);
+
+  const cx = Math.floor(castle.x);
+  const cz = Math.floor(castle.z);
+  const sampleY = Math.floor(castle.y) + 2;
+  let wallSamples = 0;
+  let stoneSamples = 0;
+
+  for (let dz = -6; dz <= 6; dz += 1) {
+    for (let dx = -6; dx <= 6; dx += 1) {
+      const onPerimeter = Math.abs(dx) === 6 || Math.abs(dz) === 6;
+      if (!onPerimeter) continue;
+      wallSamples += 1;
+      if (world.getBlock(cx + dx, sampleY, cz + dz) === BLOCK.STONE) {
+        stoneSamples += 1;
+      }
+    }
+  }
+
+  assert.equal(wallSamples > 0, true);
+  assert.equal(stoneSamples / wallSamples > 0.45, true);
+});

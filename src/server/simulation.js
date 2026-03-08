@@ -39,6 +39,58 @@ function normalizeOptions(optionsOrStorage) {
   return {};
 }
 
+const MOB_CASTLE_PATTERN = (() => {
+  const radius = 2;
+  const pattern = [];
+
+  for (let dz = -radius; dz <= radius; dz += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const perimeter = Math.abs(dx) === radius || Math.abs(dz) === radius;
+      if (perimeter) pattern.push([dx, 0, dz]);
+    }
+  }
+
+  for (let dz = -radius; dz <= radius; dz += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const perimeter = Math.abs(dx) === radius || Math.abs(dz) === radius;
+      const gate = dz === radius && dx === 0;
+      if (perimeter && !gate) pattern.push([dx, 1, dz]);
+    }
+  }
+
+  for (let dz = -radius; dz <= radius; dz += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      const perimeter = Math.abs(dx) === radius || Math.abs(dz) === radius;
+      if (perimeter && ((dx + dz) & 1) === 0) pattern.push([dx, 2, dz]);
+    }
+  }
+
+  for (const [dx, dz] of [
+    [-radius, -radius],
+    [radius, -radius],
+    [-radius, radius],
+    [radius, radius],
+  ]) {
+    pattern.push([dx, 2, dz]);
+    pattern.push([dx, 3, dz]);
+  }
+
+  pattern.push([0, 1, 0], [0, 2, 0]);
+  return pattern;
+})();
+
+const MOB_ASSAULT_RAMP_PATTERN = (() => {
+  const pattern = [];
+  const steps = 3;
+  for (let step = 0; step < steps; step += 1) {
+    const topLevel = Math.min(1, step);
+    for (let level = 0; level <= topLevel; level += 1) {
+      pattern.push([step, level]);
+    }
+  }
+  return pattern;
+})();
+
 export function createLocalServer(optionsOrStorage = {}) {
   const options = normalizeOptions(optionsOrStorage);
   const storage = options.storage ?? globalThis.localStorage;
@@ -313,6 +365,9 @@ export function createLocalServer(optionsOrStorage = {}) {
       const surfaceY = findWalkableSurfaceY(Math.floor(mx), Math.floor(mz));
       if (surfaceY === null) continue;
 
+      const builderChance = clamp(mobConfig.builderChance, 0, 1);
+      const isBuilder = mobConfig.buildersEnabled !== false && random() < builderChance;
+
       mobs.push({
         id: nextMobId++,
         x: mx,
@@ -325,6 +380,21 @@ export function createLocalServer(optionsOrStorage = {}) {
         alertTimer: 0,
         air: mobConfig.maxAirSeconds,
         drownTimer: 0,
+        builder: isBuilder,
+        buildCooldown: isBuilder ? Math.max(0.05, mobConfig.buildCooldownMin) * (0.6 + random() * 0.8) : Infinity,
+        buildCount: 0,
+        buildCursor: Math.floor(random() * MOB_CASTLE_PATTERN.length),
+        buildAnchorX: Math.floor(mx),
+        buildAnchorZ: Math.floor(mz),
+        buildBaseY: surfaceY + 1,
+        buildFailStreak: 0,
+        assaultCursor: 0,
+        assaultOriginX: NaN,
+        assaultOriginZ: NaN,
+        assaultDirX: 0,
+        assaultDirZ: 0,
+        assaultBaseY: NaN,
+        assaultFailStreak: 0,
       });
       return true;
     }
@@ -392,6 +462,322 @@ export function createLocalServer(optionsOrStorage = {}) {
     return 1;
   }
 
+  function mobBuildCooldown(nightFactor) {
+    const minCd = Math.max(0.05, mobConfig.buildCooldownMin);
+    const maxCd = Math.max(minCd, mobConfig.buildCooldownMax);
+    const base = minCd + random() * (maxCd - minCd);
+    return base * lerp(1.2, 0.66, clamp(nightFactor, 0, 1));
+  }
+
+  function blockIntersectsMob(x, y, z, mob) {
+    const bMinX = x;
+    const bMaxX = x + 1;
+    const bMinY = y;
+    const bMaxY = y + 1;
+    const bMinZ = z;
+    const bMaxZ = z + 1;
+
+    const mMinX = mob.x - mobConfig.radius;
+    const mMaxX = mob.x + mobConfig.radius;
+    const mMinY = mob.y;
+    const mMaxY = mob.y + mobConfig.height;
+    const mMinZ = mob.z - mobConfig.radius;
+    const mMaxZ = mob.z + mobConfig.radius;
+
+    return mMinX < bMaxX && mMaxX > bMinX && mMinY < bMaxY && mMaxY > bMinY && mMinZ < bMaxZ && mMaxZ > bMinZ;
+  }
+
+  function canMobPlaceBlock(x, y, z) {
+    if (!world.inBounds(x, y, z)) return false;
+    const current = world.getBlock(x, y, z);
+    if (current !== BLOCK.AIR && current !== BLOCK.WATER) return false;
+    if (y <= 0) return false;
+    const below = world.getBlock(x, y - 1, z);
+    if (!BLOCK_DEF[below].solid) return false;
+    if (intersectsPlayerBox(x, y, z)) return false;
+    for (const other of mobs) {
+      if (blockIntersectsMob(x, y, z, other)) return false;
+    }
+    return true;
+  }
+
+  function refreshMobBuildAnchor(mob) {
+    let dirX = mob.x - player.x;
+    let dirZ = mob.z - player.z;
+    let len = Math.hypot(dirX, dirZ);
+    if (len < 0.001) {
+      const angle = random() * Math.PI * 2;
+      dirX = Math.cos(angle);
+      dirZ = Math.sin(angle);
+      len = 1;
+    }
+
+    const ringDist = 3.4 + random() * 2.8;
+    const ax = clamp(Math.floor(player.x + (dirX / len) * ringDist), 3, WORLD.sizeX - 4);
+    const az = clamp(Math.floor(player.z + (dirZ / len) * ringDist), 3, WORLD.sizeZ - 4);
+    const surface = findWalkableSurfaceY(ax, az);
+    if (surface === null) return false;
+
+    mob.buildAnchorX = ax;
+    mob.buildAnchorZ = az;
+    mob.buildBaseY = surface + 1;
+    mob.buildFailStreak = 0;
+    return true;
+  }
+
+  function hasPlayerFortification() {
+    const px = Math.floor(player.x);
+    const py = Math.floor(player.y);
+    const pz = Math.floor(player.z);
+    let fortifiedSides = 0;
+
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const x = px + dx;
+      const z = pz + dz;
+      if (!world.inBounds(x, py, z) || !world.inBounds(x, py + 1, z)) continue;
+      const b0 = world.getBlock(x, py, z);
+      const b1 = world.getBlock(x, py + 1, z);
+      if (BLOCK_DEF[b0].solid && BLOCK_DEF[b1].solid) {
+        fortifiedSides += 1;
+      }
+    }
+
+    return fortifiedSides >= 2;
+  }
+
+  function cardinalTowardPlayer(fromX, fromZ) {
+    const dx = player.x - fromX;
+    const dz = player.z - fromZ;
+    if (Math.abs(dx) <= 0.001 && Math.abs(dz) <= 0.001) return [0, 1];
+    if (Math.abs(dx) >= Math.abs(dz)) {
+      return [dx >= 0 ? 1 : -1, 0];
+    }
+    return [0, dz >= 0 ? 1 : -1];
+  }
+
+  function refreshMobAssaultPlan(mob) {
+    const [dirX, dirZ] = cardinalTowardPlayer(mob.x, mob.z);
+    if (dirX === 0 && dirZ === 0) return false;
+
+    const originX = clamp(Math.floor(player.x) - dirX * 2, 2, WORLD.sizeX - 3);
+    const originZ = clamp(Math.floor(player.z) - dirZ * 2, 2, WORLD.sizeZ - 3);
+    const surfaceY = findWalkableSurfaceNearY(originX, originZ, Math.floor(player.y) - 1);
+    if (surfaceY === null) return false;
+
+    mob.assaultOriginX = originX;
+    mob.assaultOriginZ = originZ;
+    mob.assaultDirX = dirX;
+    mob.assaultDirZ = dirZ;
+    mob.assaultBaseY = surfaceY + 1;
+    mob.assaultCursor = 0;
+    mob.assaultFailStreak = 0;
+    return true;
+  }
+
+  function shouldUseAssaultBuildMode(nightFactor) {
+    if (mobConfig.assaultEnabled === false) return false;
+    const nightThreshold = clamp(mobConfig.assaultNightThreshold, 0, 1);
+    if (nightFactor < nightThreshold) return false;
+    if (mobConfig.assaultRequireFortification !== false && !hasPlayerFortification()) return false;
+    return true;
+  }
+
+  function tryMobBuildAssaultRamp(mob, dt, nightFactor, canChase, distXZ, currentAggroRadius) {
+    if (mobConfig.buildersEnabled === false || !mob.builder) return false;
+    if (mobConfig.assaultEnabled === false) return false;
+    if (mob.stunTimer > 0 || !canChase) return false;
+
+    const nightThreshold = clamp(mobConfig.assaultNightThreshold, 0, 1);
+    if (nightFactor < nightThreshold) return false;
+    if (mobConfig.assaultRequireFortification !== false && !hasPlayerFortification()) return false;
+
+    const buildMax = Math.max(1, Math.floor(mobConfig.buildMaxPerMob));
+    if (mob.buildCount >= buildMax) return false;
+
+    const tooClose = distXZ <= mobConfig.attackRadius * 0.9;
+    const tooFar = distXZ >= Math.max(mobConfig.attackRadius * 2.1, currentAggroRadius * 0.95);
+    if (tooClose || tooFar) return false;
+
+    mob.buildCooldown = Math.max(0, mob.buildCooldown - dt);
+    if (mob.buildCooldown > 0) return false;
+
+    if (
+      !Number.isFinite(mob.assaultOriginX) ||
+      !Number.isFinite(mob.assaultOriginZ) ||
+      mob.assaultFailStreak > MOB_ASSAULT_RAMP_PATTERN.length
+    ) {
+      if (!refreshMobAssaultPlan(mob)) {
+        mob.buildCooldown = mobBuildCooldown(nightFactor);
+        return false;
+      }
+    }
+
+    if (!Number.isFinite(mob.assaultBaseY)) {
+      const surfaceY = findWalkableSurfaceNearY(mob.assaultOriginX, mob.assaultOriginZ, Math.floor(player.y) - 1);
+      if (surfaceY === null) {
+        mob.assaultFailStreak += 1;
+        mob.buildCooldown = mobBuildCooldown(nightFactor);
+        return false;
+      }
+      mob.assaultBaseY = surfaceY + 1;
+    }
+
+    const support = world.getBlock(mob.assaultOriginX, mob.assaultBaseY - 1, mob.assaultOriginZ);
+    if (!BLOCK_DEF[support].solid) {
+      mob.assaultFailStreak += 1;
+      refreshMobAssaultPlan(mob);
+      mob.buildCooldown = mobBuildCooldown(nightFactor);
+      return false;
+    }
+
+    const pattern = MOB_ASSAULT_RAMP_PATTERN;
+    const start = Number.isFinite(mob.assaultCursor) ? mob.assaultCursor % pattern.length : 0;
+
+    for (let scan = 0; scan < pattern.length; scan += 1) {
+      const patternIndex = (start + scan) % pattern.length;
+      const [step, level] = pattern[patternIndex];
+      const bx = mob.assaultOriginX + mob.assaultDirX * step;
+      const by = mob.assaultBaseY + level;
+      const bz = mob.assaultOriginZ + mob.assaultDirZ * step;
+
+      const current = world.getBlock(bx, by, bz);
+      if (BLOCK_DEF[current].solid) {
+        mob.assaultCursor = (patternIndex + 1) % pattern.length;
+        continue;
+      }
+      if (!canMobPlaceBlock(bx, by, bz)) {
+        mob.assaultFailStreak += 1;
+        mob.buildCooldown = mobBuildCooldown(nightFactor) * 0.55;
+        return false;
+      }
+      if (!world.setBlock(bx, by, bz, BLOCK.STONE, true)) continue;
+
+      mob.assaultCursor = (patternIndex + 1) % pattern.length;
+      mob.assaultFailStreak = 0;
+      mob.buildCount += 1;
+      mob.buildCooldown = mobBuildCooldown(nightFactor);
+      return true;
+    }
+
+    mob.assaultFailStreak += 1;
+    if (mob.assaultFailStreak >= pattern.length * 0.7) {
+      refreshMobAssaultPlan(mob);
+    }
+    mob.buildCooldown = mobBuildCooldown(nightFactor);
+    return false;
+  }
+
+  function tryMobBuildCastle(mob, dt, nightFactor, canChase, distXZ, currentAggroRadius) {
+    if (mobConfig.buildersEnabled === false || !mob.builder) return false;
+    if (mob.stunTimer > 0 || !canChase) return false;
+
+    const nightThreshold = clamp(mobConfig.buildNightThreshold, 0, 1);
+    if (nightFactor < nightThreshold) return false;
+
+    const buildMax = Math.max(1, Math.floor(mobConfig.buildMaxPerMob));
+    if (mob.buildCount >= buildMax) return false;
+
+    const tooClose = distXZ <= mobConfig.attackRadius * 1.45;
+    const tooFar = distXZ >= Math.max(mobConfig.attackRadius * 2.2, currentAggroRadius * 0.94);
+    if (tooClose || tooFar) return false;
+
+    mob.buildCooldown = Math.max(0, mob.buildCooldown - dt);
+    if (mob.buildCooldown > 0) return false;
+
+    if (!Number.isFinite(mob.buildAnchorX) || !Number.isFinite(mob.buildAnchorZ) || mob.buildFailStreak > MOB_CASTLE_PATTERN.length) {
+      if (!refreshMobBuildAnchor(mob)) {
+        mob.buildCooldown = mobBuildCooldown(nightFactor);
+        return false;
+      }
+    }
+
+    if (!Number.isFinite(mob.buildBaseY)) {
+      const surface = findWalkableSurfaceY(mob.buildAnchorX, mob.buildAnchorZ);
+      if (surface === null) {
+        mob.buildFailStreak += 1;
+        mob.buildCooldown = mobBuildCooldown(nightFactor);
+        return false;
+      }
+      mob.buildBaseY = surface + 1;
+    }
+
+    const anchorSupport = world.getBlock(mob.buildAnchorX, mob.buildBaseY - 1, mob.buildAnchorZ);
+    if (!BLOCK_DEF[anchorSupport].solid) {
+      mob.buildFailStreak += 1;
+      refreshMobBuildAnchor(mob);
+      mob.buildCooldown = mobBuildCooldown(nightFactor);
+      return false;
+    }
+
+    const pattern = MOB_CASTLE_PATTERN;
+    const start = Number.isFinite(mob.buildCursor) ? mob.buildCursor % pattern.length : 0;
+
+    for (let scan = 0; scan < pattern.length; scan += 1) {
+      const patternIndex = (start + scan) % pattern.length;
+      const [ox, oy, oz] = pattern[patternIndex];
+      const bx = mob.buildAnchorX + ox;
+      const by = mob.buildBaseY + oy;
+      const bz = mob.buildAnchorZ + oz;
+
+      if (!canMobPlaceBlock(bx, by, bz)) continue;
+      if (!world.setBlock(bx, by, bz, BLOCK.STONE, true)) continue;
+
+      mob.buildCursor = (patternIndex + 1) % pattern.length;
+      mob.buildCount += 1;
+      mob.buildFailStreak = 0;
+      mob.buildCooldown = mobBuildCooldown(nightFactor);
+      return true;
+    }
+
+    mob.buildFailStreak += 1;
+    if (mob.buildFailStreak >= pattern.length * 0.7) {
+      refreshMobBuildAnchor(mob);
+    }
+    mob.buildCooldown = mobBuildCooldown(nightFactor);
+    return false;
+  }
+
+  function tryMobUseAssaultRamp(mob, nightFactor, canChase) {
+    if (!canChase) return false;
+    if (!shouldUseAssaultBuildMode(nightFactor)) return false;
+
+    const [dirX, dirZ] = cardinalTowardPlayer(mob.x, mob.z);
+    const py = Math.floor(player.y);
+    const wallX = Math.floor(player.x) - dirX;
+    const wallZ = Math.floor(player.z) - dirZ;
+    const approachX = wallX - dirX;
+    const approachZ = wallZ - dirZ;
+
+    if (!world.inBounds(approachX, py, approachZ) || !world.inBounds(wallX, py + 2, wallZ)) return false;
+
+    const approachBlock = world.getBlock(approachX, py, approachZ);
+    const wallMid = world.getBlock(wallX, py + 1, wallZ);
+    const wallTop = world.getBlock(wallX, py + 2, wallZ);
+    const wallHead = world.getBlock(wallX, py + 3, wallZ);
+
+    if (!BLOCK_DEF[approachBlock].solid) return false;
+    if (!BLOCK_DEF[wallMid].solid) return false;
+    if (wallTop !== BLOCK.AIR || wallHead !== BLOCK.AIR) return false;
+
+    const approachDist = Math.hypot(mob.x - (approachX + 0.5), mob.z - (approachZ + 0.5));
+    if (approachDist > 1.35) return false;
+
+    const nx = wallX + 0.5;
+    const ny = py + 2;
+    const nz = wallZ + 0.5;
+    if (mobCollidesAt(nx, ny, nz)) return false;
+
+    mob.x = nx;
+    mob.y = ny;
+    mob.z = nz;
+    return true;
+  }
+
   function updateMobs(dt) {
     const siegeEnabled = mobConfig.enableSiegeCycle !== false;
     const nightFactor = siegeEnabled ? computeNightFactor() : 0;
@@ -453,6 +839,15 @@ export function createLocalServer(optionsOrStorage = {}) {
 
       dx = player.x - mob.x;
       dz = player.z - mob.z;
+      const updatedDistXZ = Math.hypot(dx, dz);
+      if (shouldUseAssaultBuildMode(nightFactor)) {
+        tryMobBuildAssaultRamp(mob, dt, nightFactor, canChase, updatedDistXZ, aggroRadius);
+      } else {
+        tryMobBuildCastle(mob, dt, nightFactor, canChase, updatedDistXZ, aggroRadius);
+      }
+
+      tryMobUseAssaultRamp(mob, nightFactor, canChase);
+
       const dy = player.y + PLAYER.eyeHeight * 0.7 - (mob.y + mobConfig.height * 0.72);
       const dist3 = Math.hypot(dx, dy, dz);
       const canMelee = dist3 <= mobConfig.attackRadius && Math.abs(dy) <= 1.6;
@@ -833,6 +1228,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         z: mob.z,
         health: mob.health,
         maxHealth: mobConfig.maxHealth,
+        builder: !!mob.builder,
       })),
       meshQueue: world.getDirtyChunkCount(),
     };

@@ -57,6 +57,7 @@ body {
 #statusText,
 #quickStats,
 #hintText,
+#locationText,
 #inventoryText,
 #craftText {
   margin: 0;
@@ -95,11 +96,16 @@ body {
 }
 
 #hintText,
+#locationText,
 #inventoryText,
 #craftText {
   margin-top: 4px;
   font-size: 0.86rem;
   opacity: 0.95;
+}
+
+#locationText {
+  color: #b6ecff;
 }
 
 #craftText {
