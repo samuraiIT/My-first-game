@@ -67,6 +67,12 @@ export function createGame(doc = document, win = window) {
   const inventoryText = doc.getElementById("inventoryText");
   const craftText = doc.getElementById("craftText");
   const locationText = doc.getElementById("locationText");
+  const sunDisc = doc.getElementById("sunDisc");
+  const heartsRow = doc.getElementById("heartsRow");
+  const hungerRow = doc.getElementById("hungerRow");
+  const xpFill = doc.getElementById("xpFill");
+  const xpLabel = doc.getElementById("xpLabel");
+  const heldItem = doc.getElementById("heldItem");
   const settingsPanel = doc.getElementById("settingsPanel");
   const tabControlsBtn = doc.getElementById("tabControlsBtn");
   const tabGraphicsBtn = doc.getElementById("tabGraphicsBtn");
@@ -266,7 +272,7 @@ export function createGame(doc = document, win = window) {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
       "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | [ / ]: mouse sens | " +
-      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строй стены/ямы | 1-8: блок | Z/X/C: крафт " +
+      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: блок | Z/X/C: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
 
@@ -420,6 +426,28 @@ export function createGame(doc = document, win = window) {
     lastHotbarSignature = hotbarSignature(state);
   }
 
+  function renderStatIcons(root, current, max, fullClass, halfClass, emptyClass) {
+    if (!root) return;
+    root.innerHTML = "";
+    const clamped = clamp(current, 0, max);
+    const slots = Math.max(1, Math.ceil(max / 2));
+    let remaining = clamped;
+
+    for (let i = 0; i < slots; i += 1) {
+      const cell = doc.createElement("span");
+      cell.className = "icon-cell";
+      if (remaining >= 2) {
+        cell.classList.add(fullClass);
+      } else if (remaining >= 1) {
+        cell.classList.add(halfClass);
+      } else {
+        cell.classList.add(emptyClass);
+      }
+      root.append(cell);
+      remaining -= 2;
+    }
+  }
+
   function nearestLocationForPlayer(playerState) {
     if (!Array.isArray(worldLocations) || worldLocations.length === 0 || !playerState) return null;
 
@@ -447,8 +475,14 @@ export function createGame(doc = document, win = window) {
     const maxHp = Number.isFinite(state.player?.maxHealth) ? state.player.maxHealth : PLAYER.maxHealth;
     const air = Number.isFinite(state.player?.air) ? state.player.air : PLAYER.maxAirSeconds;
     const maxAir = Number.isFinite(state.player?.maxAir) ? state.player.maxAir : PLAYER.maxAirSeconds;
+    const stamina = Number.isFinite(state.player?.stamina) ? state.player.stamina : 20;
+    const maxStamina = Number.isFinite(state.player?.maxStamina) ? state.player.maxStamina : 20;
+    const xp = Number.isFinite(state.player?.xp) ? state.player.xp : 0;
+    const xpLevel = Number.isFinite(state.player?.xpLevel) ? state.player.xpLevel : 1;
+    const xpToNext = Number.isFinite(state.player?.xpToNext) ? state.player.xpToNext : Math.max(10, xpLevel * 10);
     const airLabel = `${air.toFixed(1)}/${maxAir.toFixed(1)}`;
     const mobCount = Array.isArray(state.mobs) ? state.mobs.length : 0;
+    const passiveCount = Array.isArray(state.passives) ? state.passives.length : 0;
     const hpLabel = `${hp}/${maxHp}`;
     const meshQueue = Number.isFinite(state.meshQueue) ? state.meshQueue : 0;
     const danger = computeDanger(state, hp, maxHp, air, maxAir);
@@ -458,7 +492,7 @@ export function createGame(doc = document, win = window) {
     if (quickStats) {
       quickStats.classList.remove("danger-low", "danger-medium", "danger-high");
       quickStats.classList.add(`danger-${danger.level}`);
-      quickStats.textContent = `${danger.label} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Mobs:${mobCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
+      quickStats.textContent = `${danger.label} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Aggro:${mobCount} | Passive:${passiveCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
     }
 
     if (state.target.hit) {
@@ -490,6 +524,17 @@ export function createGame(doc = document, win = window) {
     const prefix = state.craftMessage ? `${state.craftMessage}. ` : "";
     craftText.textContent = `${prefix}Крафт: Z/X/C. ${recipeHints}`;
 
+    renderStatIcons(heartsRow, hp, maxHp, "icon-heart-full", "icon-heart-half", "icon-heart-empty");
+    renderStatIcons(hungerRow, stamina, maxStamina, "icon-hunger-full", "icon-hunger-half", "icon-hunger-empty");
+
+    if (xpFill) {
+      const ratio = clamp(xp / Math.max(1, xpToNext), 0, 1);
+      xpFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+    }
+    if (xpLabel) {
+      xpLabel.textContent = `Lv ${xpLevel}`;
+    }
+
     const signature = hotbarSignature(state);
     if (signature !== lastHotbarSignature) {
       buildHotbarUI(state);
@@ -498,6 +543,45 @@ export function createGame(doc = document, win = window) {
 
   function onResize() {
     renderer.resize(win.innerWidth, win.innerHeight, win.devicePixelRatio || 1);
+  }
+
+  function pushEntitiesToRenderer(state) {
+    if (typeof renderer.setMobs !== "function") return;
+    const hostile = Array.isArray(state?.mobs)
+      ? state.mobs.map((mob) => ({ ...mob, kind: mob.kind ?? "hostile", category: "hostile" }))
+      : [];
+    const passive = Array.isArray(state?.passives)
+      ? state.passives.map((entity) => ({
+          ...entity,
+          kind: entity.kind ?? "sheep",
+          category: "passive",
+          health: 6,
+          maxHealth: 6,
+        }))
+      : [];
+    renderer.setMobs([...hostile, ...passive]);
+  }
+
+  function updateSceneOverlays(state) {
+    if (sunDisc) {
+      const t = ((state.dayTime ?? 0) % 1 + 1) % 1;
+      const x = 8 + t * 84;
+      const y = 18 - Math.sin((t - 0.25) * Math.PI * 2) * 9;
+      const daylight = clamp(0.5 + 0.5 * Math.sin(t * Math.PI * 2), 0, 1);
+      sunDisc.style.left = `${x.toFixed(2)}%`;
+      sunDisc.style.top = `${clamp(y, 8, 28).toFixed(2)}%`;
+      sunDisc.style.opacity = (0.4 + daylight * 0.6).toFixed(2);
+      sunDisc.style.filter = `saturate(${(0.7 + daylight * 0.5).toFixed(2)})`;
+    }
+
+    if (heldItem) {
+      const blockId = HOTBAR_BLOCKS[selectedHotbar] ?? HOTBAR_BLOCKS[0];
+      const color = BLOCK_DEF[blockId]?.color ?? [185, 185, 185];
+      const motion = Math.hypot(state.player?.x ?? 0, state.player?.z ?? 0);
+      const bob = Math.sin(motion * 1.6 + performance.now() * 0.007) * 4.5;
+      heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.96) 0%, rgba(235, 235, 235, 0.92) 42%, rgba(92, 92, 92, 0.88) 100%)`;
+      heldItem.style.transform = `translateY(${bob.toFixed(2)}px) rotate(-12deg)`;
+    }
   }
 
   function lockPointer() {
@@ -528,18 +612,15 @@ export function createGame(doc = document, win = window) {
 
       renderer.setWorldMeta(worldMeta);
       renderer.applyMeshUpdates(meshUpdates);
-      if (typeof renderer.setMobs === "function") {
-        renderer.setMobs(snapshot.mobs ?? []);
-      }
+      pushEntitiesToRenderer(snapshot);
       buildHotbarUI(snapshot);
       updateHud(snapshot);
+      updateSceneOverlays(snapshot);
     },
     onFrame({ snapshot: nextSnapshot, meshUpdates }) {
       snapshot = nextSnapshot;
       renderer.applyMeshUpdates(meshUpdates);
-      if (typeof renderer.setMobs === "function") {
-        renderer.setMobs(snapshot.mobs ?? []);
-      }
+      pushEntitiesToRenderer(snapshot);
     },
   });
 
@@ -754,6 +835,7 @@ export function createGame(doc = document, win = window) {
       });
 
       updateHud(snapshot);
+      updateSceneOverlays(snapshot);
     }
 
     requestAnimationFrame(tick);

@@ -39,12 +39,18 @@ export function parsePlayerState(raw) {
     const pitch = Number(parsed.pitch);
     const health = Number(parsed.health);
     const air = Number(parsed.air);
+    const stamina = Number(parsed.stamina);
+    const xp = Number(parsed.xp);
+    const xpLevel = Number(parsed.xpLevel);
 
     if (![x, y, z, yaw, pitch].every(Number.isFinite)) return null;
 
     const out = { x, y, z, yaw, pitch };
     if (Number.isFinite(health)) out.health = health;
     if (Number.isFinite(air)) out.air = air;
+    if (Number.isFinite(stamina)) out.stamina = stamina;
+    if (Number.isFinite(xp)) out.xp = xp;
+    if (Number.isFinite(xpLevel)) out.xpLevel = xpLevel;
     return out;
   } catch {
     return null;

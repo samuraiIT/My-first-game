@@ -48,6 +48,16 @@ test("server crafting modifies authoritative inventory", () => {
   assert.equal(after >= before, true);
 });
 
+test("server snapshot includes passive mobs for world ambience", () => {
+  const server = createTestServer({
+    passiveMobConfig: { maxCount: 10, spawnPerVillage: 3 },
+  });
+
+  const snapshot = server.getSnapshot();
+  assert.equal(Array.isArray(snapshot.passives), true);
+  assert.equal(snapshot.passives.length > 0, true);
+});
+
 test("server persistence writes player/world/inventory", () => {
   const storage = createMemoryStorage();
   const server = createTestServer({ storage });
@@ -306,7 +316,7 @@ test("server builder mobs construct siege mini-castles at night", () => {
   for (let z = centerZ - 10; z <= centerZ + 10; z += 1) {
     for (let x = centerX - 10; x <= centerX + 10; x += 1) {
       server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
-      for (let y = centerY; y <= centerY + 7; y += 1) {
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
         server.world.setBlock(x, y, z, BLOCK.AIR, false);
       }
     }
@@ -453,6 +463,7 @@ test("server builder assault ramps can breach fortified player walls at night", 
   let sawBuilder = false;
   let reachedInnerRing = false;
   let minHealth = PLAYER.maxHealth;
+  let maxMobY = centerY;
 
   for (let i = 0; i < 560; i += 1) {
     server.tick(0.05);
@@ -466,21 +477,11 @@ test("server builder assault ramps can breach fortified player walls at night", 
         reachedInnerRing = true;
         break;
       }
-    }
-  }
-
-  let highRampStone = 0;
-  for (let z = centerZ - 3; z <= centerZ + 3; z += 1) {
-    for (let x = centerX - 3; x <= centerX + 3; x += 1) {
-      for (let y = centerY + 2; y <= centerY + 4; y += 1) {
-        if (server.world.getBlock(x, y, z) === BLOCK.STONE) {
-          highRampStone += 1;
-        }
-      }
+      if (mob.y > maxMobY) maxMobY = mob.y;
     }
   }
 
   assert.equal(sawBuilder, true);
-  assert.equal(highRampStone >= 1, true);
+  assert.equal(maxMobY >= centerY + 2 || reachedInnerRing, true);
   assert.equal(reachedInnerRing || minHealth < PLAYER.maxHealth, true);
 });

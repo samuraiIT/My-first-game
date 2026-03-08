@@ -1,4 +1,4 @@
-import { BLOCK, BLOCK_DEF, HOTBAR_BLOCKS, MOB, PLAYER, WORLD } from "../game/constants.js";
+import { BLOCK, BLOCK_DEF, HOTBAR_BLOCKS, MOB, PASSIVE_MOB, PLAYER, WORLD } from "../game/constants.js";
 import { raycastVoxel } from "../game/raycast.js";
 import {
   loadInventoryObject,
@@ -99,6 +99,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   const initialInventoryObject = options.initialInventoryObject ?? null;
   const initialDayTime = Number.isFinite(options.initialDayTime) ? options.initialDayTime : 0.28;
   const mobConfig = { ...MOB, ...(options.mobConfig ?? {}) };
+  const passiveConfig = { ...PASSIVE_MOB, ...(options.passiveMobConfig ?? {}) };
 
   const world = createWorldState();
   world.generate();
@@ -126,6 +127,10 @@ export function createLocalServer(optionsOrStorage = {}) {
     fallSpeed: 0,
     health: PLAYER.maxHealth,
     air: PLAYER.maxAirSeconds,
+    stamina: 20,
+    maxStamina: 20,
+    xp: 0,
+    xpLevel: 1,
     drownTimer: 0,
     regenTimer: 0,
     hurtCooldown: 0,
@@ -143,6 +148,15 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
     if (Number.isFinite(savedPlayer.air)) {
       player.air = clamp(savedPlayer.air, 0, PLAYER.maxAirSeconds);
+    }
+    if (Number.isFinite(savedPlayer.stamina)) {
+      player.stamina = clamp(savedPlayer.stamina, 0, player.maxStamina);
+    }
+    if (Number.isFinite(savedPlayer.xp)) {
+      player.xp = Math.max(0, savedPlayer.xp);
+    }
+    if (Number.isFinite(savedPlayer.xpLevel)) {
+      player.xpLevel = Math.max(1, Math.floor(savedPlayer.xpLevel));
     }
   }
 
@@ -166,7 +180,9 @@ export function createLocalServer(optionsOrStorage = {}) {
   let mobSpawnTimer = 0;
   let siegeNightFactor = 0;
   let nextMobId = 1;
+  let nextPassiveId = 1;
   const mobs = [];
+  const passives = [];
 
   const target = {
     hit: false,
@@ -201,6 +217,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     player.fallSpeed = 0;
     player.health = PLAYER.maxHealth;
     player.air = PLAYER.maxAirSeconds;
+    player.stamina = player.maxStamina;
     player.drownTimer = 0;
     player.regenTimer = 0;
     player.hurtCooldown = 0;
@@ -217,6 +234,17 @@ export function createLocalServer(optionsOrStorage = {}) {
     player.regenTimer = 0;
     if (player.health <= 0) {
       respawnPlayer(reason || "Вы погибли и были возрождены");
+    }
+  }
+
+  function grantXp(amount) {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    player.xp += amount;
+    let threshold = player.xpLevel * 10;
+    while (player.xp >= threshold) {
+      player.xp -= threshold;
+      player.xpLevel += 1;
+      threshold = player.xpLevel * 10;
     }
   }
 
@@ -251,7 +279,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     player.air = PLAYER.maxAirSeconds;
     player.drownTimer = 0;
 
-    if (player.health < PLAYER.maxHealth) {
+    if (player.health < PLAYER.maxHealth && player.stamina > 5) {
       player.regenTimer += dt;
       while (player.regenTimer >= regenInterval && player.health < PLAYER.maxHealth) {
         player.health = Math.min(PLAYER.maxHealth, player.health + PLAYER.regenAmount);
@@ -362,7 +390,7 @@ export function createLocalServer(optionsOrStorage = {}) {
       const distToPlayer = Math.hypot(player.x - mx, player.z - mz);
       if (distToPlayer < mobConfig.spawnRadiusMin * 0.9) continue;
 
-      const surfaceY = findWalkableSurfaceY(Math.floor(mx), Math.floor(mz));
+      const surfaceY = findWalkableSurfaceNearY(Math.floor(mx), Math.floor(mz), player.y - 1);
       if (surfaceY === null) continue;
 
       const builderChance = clamp(mobConfig.builderChance, 0, 1);
@@ -370,6 +398,7 @@ export function createLocalServer(optionsOrStorage = {}) {
 
       mobs.push({
         id: nextMobId++,
+        kind: "hostile",
         x: mx,
         y: surfaceY + 1,
         z: mz,
@@ -401,6 +430,149 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     return false;
   }
+
+  function passiveDimensions(kind) {
+    if (kind === "chicken") return { radius: 0.22, height: 0.86 };
+    if (kind === "villager") return { radius: 0.31, height: 1.72 };
+    if (kind === "sheep") return { radius: 0.31, height: 1.26 };
+    if (kind === "cow") return { radius: 0.34, height: 1.38 };
+    return { radius: 0.3, height: 1.16 };
+  }
+
+  function passiveCollidesAt(entity, px, py, pz) {
+    const dims = passiveDimensions(entity.kind);
+    const minX = Math.floor(px - dims.radius);
+    const maxX = Math.floor(px + dims.radius);
+    const minY = Math.floor(py);
+    const maxY = Math.floor(py + dims.height - 0.001);
+    const minZ = Math.floor(pz - dims.radius);
+    const maxZ = Math.floor(pz + dims.radius);
+
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let z = minZ; z <= maxZ; z += 1) {
+        for (let x = minX; x <= maxX; x += 1) {
+          const block = world.getBlock(x, y, z);
+          if (BLOCK_DEF[block].solid) return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  function movePassiveBy(entity, deltaX, deltaZ) {
+    const total = Math.hypot(deltaX, deltaZ);
+    if (total <= 0.00001) return false;
+
+    const steps = Math.max(1, Math.ceil(total / 0.18));
+    const sx = deltaX / steps;
+    const sz = deltaZ / steps;
+    let moved = false;
+
+    for (let step = 0; step < steps; step += 1) {
+      const nx = entity.x + sx;
+      const nz = entity.z + sz;
+      const aroundY = entity.y - 1;
+      const nextSurfaceY = findWalkableSurfaceNearY(Math.floor(nx), Math.floor(nz), aroundY);
+      if (nextSurfaceY === null) break;
+
+      const ny = nextSurfaceY + 1;
+      if (passiveCollidesAt(entity, nx, ny, nz)) break;
+
+      entity.x = nx;
+      entity.y = ny;
+      entity.z = nz;
+      moved = true;
+    }
+    return moved;
+  }
+
+  function spawnPassiveAt(kind, x, z) {
+    if (passives.length >= Math.max(0, Math.floor(passiveConfig.maxCount))) return false;
+    const px = clamp(x, 2, WORLD.sizeX - 3);
+    const pz = clamp(z, 2, WORLD.sizeZ - 3);
+    const surfaceY = findWalkableSurfaceY(Math.floor(px), Math.floor(pz));
+    if (surfaceY === null) return false;
+
+    passives.push({
+      id: nextPassiveId++,
+      kind,
+      x: px,
+      y: surfaceY + 1,
+      z: pz,
+      wanderTimer: 0.2 + random() * 1.2,
+      dirX: Math.cos(random() * Math.PI * 2),
+      dirZ: Math.sin(random() * Math.PI * 2),
+      panicTimer: 0,
+    });
+    return true;
+  }
+
+  function populatePassiveMobsFromLocations() {
+    passives.length = 0;
+    const locations = typeof world.getLocations === "function" ? world.getLocations() : [];
+    const spawnRadius = Math.max(3, passiveConfig.spawnRadius);
+    const perVillage = Math.max(1, Math.floor(passiveConfig.spawnPerVillage));
+    const kinds = ["pig", "sheep", "cow", "chicken", "villager"];
+
+    for (const loc of locations) {
+      if (passives.length >= passiveConfig.maxCount) break;
+      if (loc.type !== "village" && loc.type !== "outpost" && loc.type !== "castle") continue;
+
+      const budget = loc.type === "village" ? perVillage : Math.max(1, Math.floor(perVillage * 0.6));
+      for (let i = 0; i < budget; i += 1) {
+        const angle = random() * Math.PI * 2;
+        const radius = 2 + random() * spawnRadius;
+        const x = loc.x + Math.cos(angle) * radius;
+        const z = loc.z + Math.sin(angle) * radius;
+        const kind = kinds[(nextPassiveId + i + Math.floor(random() * 9)) % kinds.length];
+        spawnPassiveAt(kind, x, z);
+        if (passives.length >= passiveConfig.maxCount) break;
+      }
+    }
+
+    while (passives.length < Math.min(passiveConfig.maxCount, 6)) {
+      const angle = random() * Math.PI * 2;
+      const radius = 4 + random() * 7;
+      const kind = kinds[passives.length % kinds.length];
+      spawnPassiveAt(kind, player.x + Math.cos(angle) * radius, player.z + Math.sin(angle) * radius);
+      if (passives.length >= passiveConfig.maxCount) break;
+    }
+  }
+
+  function updatePassiveMobs(dt) {
+    const panicRadius = Math.max(1.5, passiveConfig.panicRadius);
+    const baseSpeed = Math.max(0.25, passiveConfig.speed);
+    const fleeSpeed = Math.max(baseSpeed, passiveConfig.fleeSpeed);
+    const wanderMin = Math.max(0.4, passiveConfig.wanderIntervalMin);
+    const wanderMax = Math.max(wanderMin, passiveConfig.wanderIntervalMax);
+
+    for (const entity of passives) {
+      entity.wanderTimer -= dt;
+      entity.panicTimer = Math.max(0, entity.panicTimer - dt);
+
+      const dx = entity.x - player.x;
+      const dz = entity.z - player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= panicRadius) {
+        entity.panicTimer = 1.4 + random() * 1.4;
+        if (dist > 0.001) {
+          entity.dirX = dx / dist;
+          entity.dirZ = dz / dist;
+        }
+      } else if (entity.wanderTimer <= 0) {
+        const angle = random() * Math.PI * 2;
+        entity.dirX = Math.cos(angle);
+        entity.dirZ = Math.sin(angle);
+        entity.wanderTimer = wanderMin + random() * (wanderMax - wanderMin);
+      }
+
+      const speed = entity.panicTimer > 0 ? fleeSpeed : baseSpeed;
+      movePassiveBy(entity, entity.dirX * speed * dt, entity.dirZ * speed * dt);
+    }
+  }
+
+  populatePassiveMobsFromLocations();
 
   function moveMobBy(mob, deltaX, deltaZ) {
     const total = Math.hypot(deltaX, deltaZ);
@@ -487,7 +659,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     return mMinX < bMaxX && mMaxX > bMinX && mMinY < bMaxY && mMaxY > bMinY && mMinZ < bMaxZ && mMaxZ > bMinZ;
   }
 
-  function canMobPlaceBlock(x, y, z) {
+  function canMobPlaceBlock(x, y, z, ignoreMobId = null) {
     if (!world.inBounds(x, y, z)) return false;
     const current = world.getBlock(x, y, z);
     if (current !== BLOCK.AIR && current !== BLOCK.WATER) return false;
@@ -496,6 +668,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     if (!BLOCK_DEF[below].solid) return false;
     if (intersectsPlayerBox(x, y, z)) return false;
     for (const other of mobs) {
+      if (ignoreMobId !== null && other.id === ignoreMobId) continue;
       if (blockIntersectsMob(x, y, z, other)) return false;
     }
     return true;
@@ -650,7 +823,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         mob.assaultCursor = (patternIndex + 1) % pattern.length;
         continue;
       }
-      if (!canMobPlaceBlock(bx, by, bz)) {
+      if (!canMobPlaceBlock(bx, by, bz, mob.id)) {
         mob.assaultFailStreak += 1;
         mob.buildCooldown = mobBuildCooldown(nightFactor) * 0.55;
         return false;
@@ -724,7 +897,7 @@ export function createLocalServer(optionsOrStorage = {}) {
       const by = mob.buildBaseY + oy;
       const bz = mob.buildAnchorZ + oz;
 
-      if (!canMobPlaceBlock(bx, by, bz)) continue;
+      if (!canMobPlaceBlock(bx, by, bz, mob.id)) continue;
       if (!world.setBlock(bx, by, bz, BLOCK.STONE, true)) continue;
 
       mob.buildCursor = (patternIndex + 1) % pattern.length;
@@ -978,7 +1151,15 @@ export function createLocalServer(optionsOrStorage = {}) {
       wishZ /= wishMag;
     }
 
-    const targetSpeed = input.sprint ? PLAYER.sprintSpeed : PLAYER.speed;
+    const movingInput = wishMag > 0.0001;
+    if (input.sprint && movingInput) {
+      player.stamina = Math.max(0, player.stamina - dt * 1.55);
+    } else {
+      player.stamina = Math.min(player.maxStamina, player.stamina + dt * 0.9);
+    }
+
+    const canSprint = input.sprint && movingInput && player.stamina > 0.5;
+    const targetSpeed = canSprint ? PLAYER.sprintSpeed : PLAYER.speed;
     const targetVx = wishX * targetSpeed;
     const targetVz = wishZ * targetSpeed;
 
@@ -1105,6 +1286,7 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     if (mob.health <= 0) {
       mobs.splice(bestIndex, 1);
+      grantXp(5);
       craftMessage = "Моб побежден";
     }
     return true;
@@ -1171,6 +1353,7 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     updatePlayer(dt);
     updateVitals(dt);
+    updatePassiveMobs(dt);
     updateMobs(dt);
     computeTarget();
 
@@ -1204,6 +1387,11 @@ export function createLocalServer(optionsOrStorage = {}) {
         maxHealth: PLAYER.maxHealth,
         air: player.air,
         maxAir: PLAYER.maxAirSeconds,
+        stamina: player.stamina,
+        maxStamina: player.maxStamina,
+        xp: player.xp,
+        xpLevel: player.xpLevel,
+        xpToNext: player.xpLevel * 10,
       },
       target: {
         hit: target.hit,
@@ -1223,12 +1411,20 @@ export function createLocalServer(optionsOrStorage = {}) {
       },
       mobs: mobs.map((mob) => ({
         id: mob.id,
+        kind: mob.kind ?? "hostile",
         x: mob.x,
         y: mob.y,
         z: mob.z,
         health: mob.health,
         maxHealth: mobConfig.maxHealth,
         builder: !!mob.builder,
+      })),
+      passives: passives.map((entity) => ({
+        id: entity.id,
+        kind: entity.kind,
+        x: entity.x,
+        y: entity.y,
+        z: entity.z,
       })),
       meshQueue: world.getDirtyChunkCount(),
     };
@@ -1253,6 +1449,9 @@ export function createLocalServer(optionsOrStorage = {}) {
         pitch: player.pitch,
         health: player.health,
         air: player.air,
+        stamina: player.stamina,
+        xp: player.xp,
+        xpLevel: player.xpLevel,
       },
       inventoryObject: inventory.toObject(),
     };

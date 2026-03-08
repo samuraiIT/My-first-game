@@ -20,29 +20,75 @@ export const BLOCK = {
   SAND: 6,
   WATER: 7,
   PLANK: 8,
+  COBBLE: 9,
+  GLASS: 10,
+  TORCH: 11,
+  BRICK: 12,
+  CLOUD: 13,
 };
 
 export const BLOCK_DEF = {
-  [BLOCK.AIR]: { name: "Воздух", color: [0, 0, 0], solid: false, placeable: false, drop: null },
+  [BLOCK.AIR]: { name: "Воздух", color: [0, 0, 0], solid: false, placeable: false, drop: null, translucent: true },
   [BLOCK.GRASS]: { name: "Трава", color: [88, 168, 66], solid: true, placeable: true, drop: BLOCK.GRASS },
   [BLOCK.DIRT]: { name: "Земля", color: [134, 96, 66], solid: true, placeable: true, drop: BLOCK.DIRT },
   [BLOCK.STONE]: { name: "Камень", color: [116, 118, 124], solid: true, placeable: true, drop: BLOCK.STONE },
-  [BLOCK.WOOD]: { name: "Дерево", color: [146, 106, 62], solid: true, placeable: true, drop: BLOCK.WOOD },
-  [BLOCK.LEAVES]: { name: "Листва", color: [76, 134, 72], solid: true, placeable: true, drop: BLOCK.LEAVES },
+  [BLOCK.WOOD]: { name: "Бревно", color: [146, 106, 62], solid: true, placeable: true, drop: BLOCK.WOOD },
+  [BLOCK.LEAVES]: {
+    name: "Листва",
+    color: [76, 134, 72],
+    solid: true,
+    placeable: true,
+    drop: BLOCK.LEAVES,
+    translucent: true,
+  },
   [BLOCK.SAND]: { name: "Песок", color: [198, 184, 118], solid: true, placeable: true, drop: BLOCK.SAND },
-  [BLOCK.WATER]: { name: "Вода", color: [74, 128, 192], solid: false, placeable: true, drop: BLOCK.WATER },
+  [BLOCK.WATER]: {
+    name: "Вода",
+    color: [74, 128, 192],
+    solid: false,
+    placeable: true,
+    drop: BLOCK.WATER,
+    translucent: true,
+  },
   [BLOCK.PLANK]: { name: "Доски", color: [170, 130, 85], solid: true, placeable: true, drop: BLOCK.PLANK },
+  [BLOCK.COBBLE]: { name: "Булыжник", color: [126, 126, 131], solid: true, placeable: true, drop: BLOCK.COBBLE },
+  [BLOCK.GLASS]: {
+    name: "Стекло",
+    color: [188, 232, 255],
+    solid: true,
+    placeable: true,
+    drop: BLOCK.GLASS,
+    translucent: true,
+  },
+  [BLOCK.TORCH]: {
+    name: "Факел",
+    color: [246, 190, 76],
+    solid: false,
+    placeable: true,
+    drop: BLOCK.TORCH,
+    translucent: true,
+    emissive: 0.55,
+  },
+  [BLOCK.BRICK]: { name: "Кирпич", color: [173, 111, 71], solid: true, placeable: true, drop: BLOCK.BRICK },
+  [BLOCK.CLOUD]: {
+    name: "Облако",
+    color: [236, 244, 255],
+    solid: false,
+    placeable: false,
+    drop: null,
+    translucent: true,
+  },
 };
 
 export const HOTBAR_BLOCKS = [
   BLOCK.GRASS,
   BLOCK.DIRT,
   BLOCK.STONE,
+  BLOCK.COBBLE,
   BLOCK.WOOD,
   BLOCK.PLANK,
-  BLOCK.LEAVES,
-  BLOCK.SAND,
-  BLOCK.WATER,
+  BLOCK.GLASS,
+  BLOCK.TORCH,
 ];
 
 export const STORAGE_KEYS = {
@@ -119,6 +165,17 @@ export const MOB = {
   maxAirSeconds: 9,
   drownDamage: 1,
   drownDamageInterval: 1.1,
+};
+
+export const PASSIVE_MOB = {
+  maxCount: 18,
+  speed: 1.2,
+  fleeSpeed: 2,
+  spawnPerVillage: 5,
+  spawnRadius: 12,
+  panicRadius: 4.5,
+  wanderIntervalMin: 1.8,
+  wanderIntervalMax: 4.2,
 };
 
 export const RENDER = {

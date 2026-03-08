@@ -11,6 +11,7 @@
       <canvas id="gameCanvas" aria-label="Voxel game canvas"></canvas>
 
       <section id="hud" aria-live="polite">
+        <div id="sunDisc" aria-hidden="true"></div>
         <div id="topBar">
           <p id="statusText">Нажми на экран для захвата мыши</p>
           <p id="quickStats" class="danger-low">SAFE | Осада:День | HP: -- | Air: -- | Mobs: -- | FPS: --</p>
@@ -30,7 +31,17 @@
 
         <div id="targetInfo">Цель: ---</div>
 
+        <div id="vitalsBar" aria-hidden="true">
+          <div id="heartsRow"></div>
+          <div id="hungerRow"></div>
+          <div id="xpBar">
+            <div id="xpFill"></div>
+          </div>
+          <div id="xpLabel">Lv 1</div>
+        </div>
+
         <div id="hotbar" aria-label="Панель блоков"></div>
+        <div id="heldItem" aria-hidden="true"></div>
       </section>
 
       <section id="settingsPanel" class="settings-panel hidden" aria-label="Настройки игры">

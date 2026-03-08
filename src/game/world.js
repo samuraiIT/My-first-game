@@ -57,12 +57,18 @@ function fbm2D(x, z, seed) {
 
 function shouldEmitFace(block, neighbor) {
   if (block === BLOCK.AIR) return false;
-  if (block === BLOCK.WATER) {
-    return neighbor === BLOCK.AIR;
+  const blockDef = BLOCK_DEF[block] ?? BLOCK_DEF[BLOCK.AIR];
+  const neighborDef = BLOCK_DEF[neighbor] ?? BLOCK_DEF[BLOCK.AIR];
+
+  if (blockDef.translucent) {
+    if (neighbor === block) return false;
+    if (neighbor === BLOCK.AIR) return true;
+    return !neighborDef.solid || !!neighborDef.translucent;
   }
 
   if (neighbor === BLOCK.AIR) return true;
-  if (neighbor === BLOCK.WATER) return true;
+  if (!neighborDef.solid) return true;
+  if (neighborDef.translucent) return true;
   return false;
 }
 
@@ -418,6 +424,202 @@ export function createWorldState(configOverrides = {}) {
     return true;
   }
 
+  function placeTorchPost(x, baseY, z, postHeight = 2) {
+    if (!inBounds(x, baseY, z)) return false;
+    const topY = Math.min(config.sizeY - 3, baseY + Math.max(1, postHeight));
+    for (let y = baseY; y <= topY; y += 1) {
+      setBlock(x, y, z, BLOCK.WOOD, false);
+    }
+    setBlock(x, topY + 1, z, BLOCK.TORCH, false);
+    return true;
+  }
+
+  function placeHouseAt(cx, baseY, cz, halfW, halfD, height) {
+    if (!inBounds(cx - halfW - 2, 2, cz - halfD - 2)) return false;
+    if (!inBounds(cx + halfW + 2, config.sizeY - 2, cz + halfD + 2)) return false;
+
+    const roofPeak = baseY + height + 2;
+    for (let z = cz - halfD - 1; z <= cz + halfD + 1; z += 1) {
+      for (let x = cx - halfW - 1; x <= cx + halfW + 1; x += 1) {
+        const groundY = topGroundYAt(x, z) ?? baseY - 1;
+        for (let y = groundY; y <= baseY - 1; y += 1) {
+          setBlock(x, y, z, BLOCK.DIRT, false);
+        }
+        carveAirColumn(x, z, baseY, Math.min(config.sizeY - 2, roofPeak + 1));
+      }
+    }
+
+    for (let z = cz - halfD; z <= cz + halfD; z += 1) {
+      for (let x = cx - halfW; x <= cx + halfW; x += 1) {
+        setBlock(x, baseY, z, BLOCK.COBBLE, false);
+      }
+    }
+
+    const doorZ = cz + halfD;
+    for (let y = baseY + 1; y <= baseY + height; y += 1) {
+      for (let z = cz - halfD; z <= cz + halfD; z += 1) {
+        for (let x = cx - halfW; x <= cx + halfW; x += 1) {
+          const edge = x === cx - halfW || x === cx + halfW || z === cz - halfD || z === cz + halfD;
+          if (!edge) continue;
+
+          if (z === doorZ && x === cx && y <= baseY + 2) {
+            setBlock(x, y, z, BLOCK.AIR, false);
+            continue;
+          }
+
+          const corner = (x === cx - halfW || x === cx + halfW) && (z === cz - halfD || z === cz + halfD);
+          setBlock(x, y, z, corner ? BLOCK.WOOD : BLOCK.PLANK, false);
+        }
+      }
+    }
+
+    for (let z = cz - halfD + 1; z <= cz + halfD - 1; z += 1) {
+      for (let x = cx - halfW + 1; x <= cx + halfW - 1; x += 1) {
+        for (let y = baseY + 1; y <= baseY + height; y += 1) {
+          setBlock(x, y, z, BLOCK.AIR, false);
+        }
+      }
+    }
+
+    const windowY = baseY + 2;
+    for (let x = cx - halfW + 1; x <= cx + halfW - 1; x += Math.max(2, halfW)) {
+      setBlock(x, windowY, cz - halfD, BLOCK.GLASS, false);
+      setBlock(x, windowY, cz + halfD, BLOCK.GLASS, false);
+    }
+    for (let z = cz - halfD + 1; z <= cz + halfD - 1; z += Math.max(2, halfD)) {
+      setBlock(cx - halfW, windowY, z, BLOCK.GLASS, false);
+      setBlock(cx + halfW, windowY, z, BLOCK.GLASS, false);
+    }
+
+    for (let layer = 0; layer <= 2; layer += 1) {
+      const rx = halfW + 1 - layer;
+      const rz = halfD + 1 - layer;
+      const y = baseY + height + layer;
+      for (let z = cz - rz; z <= cz + rz; z += 1) {
+        for (let x = cx - rx; x <= cx + rx; x += 1) {
+          const edge = x === cx - rx || x === cx + rx || z === cz - rz || z === cz + rz;
+          if (!edge) continue;
+          setBlock(x, y, z, BLOCK.BRICK, false);
+        }
+      }
+    }
+
+    for (let y = baseY + 1; y <= baseY + 3; y += 1) {
+      setBlock(cx - halfW, y, cz - halfD, BLOCK.WOOD, false);
+      setBlock(cx + halfW, y, cz - halfD, BLOCK.WOOD, false);
+      setBlock(cx - halfW, y, cz + halfD, BLOCK.WOOD, false);
+      setBlock(cx + halfW, y, cz + halfD, BLOCK.WOOD, false);
+    }
+
+    setBlock(cx, baseY, doorZ + 1, BLOCK.COBBLE, false);
+    setBlock(cx, baseY, doorZ + 2, BLOCK.COBBLE, false);
+    placeTorchPost(cx - 1, baseY + 1, doorZ + 1, 1);
+    placeTorchPost(cx + 1, baseY + 1, doorZ + 1, 1);
+    return true;
+  }
+
+  function placeVillageAt(cx, baseY, cz, name) {
+    const radius = 10;
+    if (!inBounds(cx - radius - 2, 2, cz - radius - 2)) return false;
+    if (!inBounds(cx + radius + 2, config.sizeY - 2, cz + radius + 2)) return false;
+
+    for (let z = cz - radius; z <= cz + radius; z += 1) {
+      for (let x = cx - radius; x <= cx + radius; x += 1) {
+        const dist = Math.hypot(x - cx, z - cz);
+        if (dist > radius) continue;
+        const groundY = topGroundYAt(x, z) ?? baseY - 1;
+        for (let y = groundY; y <= baseY - 1; y += 1) {
+          setBlock(x, y, z, BLOCK.DIRT, false);
+        }
+
+        carveAirColumn(x, z, baseY, baseY + 7);
+        if ((Math.abs(x - cx) <= 1 && dist < radius - 1) || (Math.abs(z - cz) <= 1 && dist < radius - 1)) {
+          setBlock(x, baseY, z, BLOCK.COBBLE, false);
+        }
+      }
+    }
+
+    const housePlans = [
+      [-5, -4, 2, 2, 3],
+      [5, -4, 2, 2, 3],
+      [-2, 4, 2, 2, 3],
+    ];
+
+    let builtHouses = 0;
+    for (const [ox, oz, hw, hd, h] of housePlans) {
+      if (placeHouseAt(cx + ox, baseY + 1, cz + oz, hw, hd, h)) {
+        builtHouses += 1;
+      }
+    }
+
+    for (const [lx, lz] of [
+      [cx - 6, cz - 1],
+      [cx + 6, cz + 1],
+      [cx - 1, cz + 6],
+      [cx + 1, cz - 6],
+    ]) {
+      placeTorchPost(lx, baseY + 1, lz, 2);
+    }
+
+    for (let z = cz + 6; z <= cz + 8; z += 1) {
+      for (let x = cx - 5; x <= cx - 2; x += 1) {
+        setBlock(x, baseY, z, BLOCK.DIRT, false);
+        if (((x + z) & 1) === 0) {
+          setBlock(x, baseY + 1, z, BLOCK.LEAVES, false);
+        }
+      }
+    }
+
+    if (builtHouses < 2) return false;
+    registerLocation("village", name, cx, baseY + 1, cz, radius + 2);
+    return true;
+  }
+
+  function generateCloudLayer() {
+    const minY = Math.max(config.waterLevel + 16, config.sizeY - 11);
+    const maxY = Math.min(config.sizeY - 3, config.sizeY - 6);
+    let placed = 0;
+
+    for (let z = 3; z < config.sizeZ - 3; z += 1) {
+      for (let x = 3; x < config.sizeX - 3; x += 1) {
+        const n = fbm2D(x + 2800, z - 1700, config.seed + 333);
+        if (n < 0.7) continue;
+
+        const y = Math.floor(lerp(minY, maxY, hash2D(x, z, config.seed + 919)));
+        const radius = hash2D(x, z, config.seed + 417) > 0.82 ? 2 : 1;
+
+        for (let dz = -radius; dz <= radius; dz += 1) {
+          for (let dx = -radius; dx <= radius; dx += 1) {
+            const dist = Math.abs(dx) + Math.abs(dz);
+            if (dist > radius + 1) continue;
+            const cx = x + dx;
+            const cz = z + dz;
+            if (!inBounds(cx, y, cz)) continue;
+            if (getBlock(cx, y, cz) === BLOCK.AIR) {
+              setBlock(cx, y, cz, BLOCK.CLOUD, false);
+              placed += 1;
+            }
+          }
+        }
+      }
+    }
+
+    if (placed === 0) {
+      const cy = Math.floor((minY + maxY) * 0.5);
+      const cx = Math.floor(config.sizeX * 0.5);
+      const cz = Math.floor(config.sizeZ * 0.5);
+      for (let dz = -2; dz <= 2; dz += 1) {
+        for (let dx = -3; dx <= 3; dx += 1) {
+          if (!inBounds(cx + dx, cy, cz + dz)) continue;
+          if (Math.abs(dx) + Math.abs(dz) > 4) continue;
+          if (getBlock(cx + dx, cy, cz + dz) === BLOCK.AIR) {
+            setBlock(cx + dx, cy, cz + dz, BLOCK.CLOUD, false);
+          }
+        }
+      }
+    }
+  }
+
   function generateLocationsAndCastles() {
     locations.length = 0;
 
@@ -469,6 +671,33 @@ export function createWorldState(configOverrides = {}) {
       slot += 9;
     }
 
+    const villageNames = ["Речная деревня", "Деревня факелов"];
+    for (const name of villageNames) {
+      let placed = false;
+      for (let attempt = 0; attempt < 18; attempt += 1) {
+        const rx = hash2D(slot * 17 + attempt * 5, slot + attempt * 3, config.seed + 1511);
+        const rz = hash2D(slot * 11 + attempt, slot * 19 + attempt * 7, config.seed + 1637);
+        const cx = Math.floor(12 + rx * (config.sizeX - 24));
+        const cz = Math.floor(12 + rz * (config.sizeZ - 24));
+        if (!isFarFromExistingLocations(cx, cz, 20)) continue;
+
+        const site = evaluateSite(cx, cz, 9);
+        if (!site) continue;
+        if (placeVillageAt(cx, site.baseY + 1, cz, name)) {
+          placed = true;
+          break;
+        }
+      }
+
+      if (!placed) {
+        const fx = Math.floor(config.sizeX * (0.24 + (slot % 3) * 0.21));
+        const fz = Math.floor(config.sizeZ * (0.41 + (slot % 2) * 0.24));
+        const fallbackY = Math.max(config.waterLevel + 3, terrainHeightAt(fx, fz) + 1);
+        placeVillageAt(fx, fallbackY, fz, name);
+      }
+      slot += 15;
+    }
+
     if (!locations.some((loc) => loc.type === "castle")) {
       const fx = Math.floor(config.sizeX * 0.68);
       const fz = Math.floor(config.sizeZ * 0.34);
@@ -476,7 +705,7 @@ export function createWorldState(configOverrides = {}) {
       placeCastleAt(fx, forcedY, fz, "Королевский замок");
     }
 
-    if (locations.length < 3) {
+    if (locations.length < 5) {
       const fallbackOutposts = [
         [Math.floor(config.sizeX * 0.22), Math.floor(config.sizeZ * 0.26), "Южный пост"],
         [Math.floor(config.sizeX * 0.78), Math.floor(config.sizeZ * 0.74), "Северный пост"],
@@ -485,8 +714,15 @@ export function createWorldState(configOverrides = {}) {
         if (!isFarFromExistingLocations(ox, oz, 13)) continue;
         const outY = Math.max(config.waterLevel + 3, terrainHeightAt(ox, oz) + 1);
         placeOutpostAt(ox, outY, oz, name);
-        if (locations.length >= 3) break;
+        if (locations.length >= 5) break;
       }
+    }
+
+    if (!locations.some((loc) => loc.type === "village")) {
+      const vx = Math.floor(config.sizeX * 0.52);
+      const vz = Math.floor(config.sizeZ * 0.82);
+      const vy = Math.max(config.waterLevel + 3, terrainHeightAt(vx, vz) + 1);
+      placeVillageAt(vx, vy, vz, "Главная деревня");
     }
   }
 
@@ -560,6 +796,7 @@ export function createWorldState(configOverrides = {}) {
     }
 
     generateLocationsAndCastles();
+    generateCloudLayer();
 
     for (let i = 0; i < totalChunks; i += 1) {
       baseChunks[i].set(chunks[i]);

@@ -38,6 +38,20 @@ test("parsePlayerState keeps optional air", () => {
   assert.deepEqual(parsePlayerState(valid), { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, air: 5.5 });
 });
 
+test("parsePlayerState keeps optional stamina and xp", () => {
+  const valid = JSON.stringify({ x: 1, y: 2, z: 3, yaw: 0, pitch: 0, stamina: 13.2, xp: 7, xpLevel: 2 });
+  assert.deepEqual(parsePlayerState(valid), {
+    x: 1,
+    y: 2,
+    z: 3,
+    yaw: 0,
+    pitch: 0,
+    stamina: 13.2,
+    xp: 7,
+    xpLevel: 2,
+  });
+});
+
 test("parseInventoryObject strips invalid item counts", () => {
   const raw = JSON.stringify({ "1": 10, "2": "bad", "3": -2, "4": 2.9 });
   assert.deepEqual(parseInventoryObject(raw), { "1": 10, "4": 2 });

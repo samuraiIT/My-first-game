@@ -29,6 +29,11 @@ uniform float u_vignetteStrength;
 void main() {
   vec3 color = v_color;
 
+  vec3 cell = floor(v_worldPos * 3.0);
+  float texNoise = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float texFactor = mix(0.9, 1.08, texNoise);
+  color *= texFactor;
+
   float dist = distance(v_worldPos, u_cameraPos);
   float fog = clamp((dist - u_fogRange.x) / (u_fogRange.y - u_fogRange.x), 0.0, 1.0);
   color = mix(color, u_fogColor, fog);
@@ -164,72 +169,95 @@ function pushQuad(verts, p0, p1, p2, p3, color) {
   pushVertex(verts, p3[0], p3[1], p3[2], r, g, b);
 }
 
+function appendCuboid(verts, minX, minY, minZ, maxX, maxY, maxZ, color) {
+  const top = [color[0] * 1.05, color[1] * 1.05, color[2] * 1.05];
+  const bottom = [color[0] * 0.62, color[1] * 0.62, color[2] * 0.62];
+  const front = [color[0], color[1], color[2]];
+  const back = [color[0] * 0.92, color[1] * 0.92, color[2] * 0.92];
+  const side = [color[0] * 0.82, color[1] * 0.82, color[2] * 0.82];
+
+  pushQuad(verts, [minX, maxY, minZ], [maxX, maxY, minZ], [maxX, maxY, maxZ], [minX, maxY, maxZ], top);
+  pushQuad(verts, [minX, minY, maxZ], [maxX, minY, maxZ], [maxX, minY, minZ], [minX, minY, minZ], bottom);
+  pushQuad(verts, [minX, minY, maxZ], [maxX, minY, maxZ], [maxX, maxY, maxZ], [minX, maxY, maxZ], front);
+  pushQuad(verts, [maxX, minY, minZ], [minX, minY, minZ], [minX, maxY, minZ], [maxX, maxY, minZ], back);
+  pushQuad(verts, [minX, minY, minZ], [minX, minY, maxZ], [minX, maxY, maxZ], [minX, maxY, minZ], side);
+  pushQuad(verts, [maxX, minY, maxZ], [maxX, minY, minZ], [maxX, maxY, minZ], [maxX, maxY, maxZ], side);
+}
+
+function paletteForKind(kind, hpRatio) {
+  if (kind === "pig") return [0.95 * hpRatio, 0.72 * hpRatio, 0.74 * hpRatio];
+  if (kind === "sheep") return [0.94 * hpRatio, 0.95 * hpRatio, 0.93 * hpRatio];
+  if (kind === "cow") return [0.73 * hpRatio, 0.53 * hpRatio, 0.39 * hpRatio];
+  if (kind === "chicken") return [0.95 * hpRatio, 0.94 * hpRatio, 0.75 * hpRatio];
+  if (kind === "villager") return [0.70 * hpRatio, 0.84 * hpRatio, 0.92 * hpRatio];
+  return [0.56 * hpRatio, 0.78 * hpRatio, 0.52 * hpRatio];
+}
+
+function appendHumanoid(verts, x, y, z, palette, stride, sway, bob) {
+  const legLift = Math.sin(stride) * 0.06;
+
+  appendCuboid(verts, x - 0.17 + sway, y + bob + 0.58, z - 0.12, x + 0.17 + sway, y + bob + 1.24, z + 0.12, palette);
+  appendCuboid(verts, x - 0.14 + sway, y + bob + 1.24, z - 0.14, x + 0.14 + sway, y + bob + 1.56, z + 0.14, [
+    palette[0] * 1.08,
+    palette[1] * 1.05,
+    palette[2] * 0.98,
+  ]);
+  appendCuboid(verts, x - 0.13 + sway, y + bob, z - 0.1, x - 0.02 + sway, y + bob + 0.58 + legLift, z + 0.1, palette);
+  appendCuboid(verts, x + 0.02 + sway, y + bob, z - 0.1, x + 0.13 + sway, y + bob + 0.58 - legLift, z + 0.1, palette);
+}
+
+function appendQuadruped(verts, x, y, z, palette, stride, sway, bob, bodyHeight = 0.64, headScale = 0.2) {
+  const step = Math.sin(stride) * 0.05;
+  appendCuboid(verts, x - 0.27 + sway, y + bob + 0.36, z - 0.15, x + 0.27 + sway, y + bob + 0.36 + bodyHeight, z + 0.2, palette);
+  appendCuboid(
+    verts,
+    x - headScale + sway,
+    y + bob + 0.45,
+    z + 0.21,
+    x + headScale + sway,
+    y + bob + 0.45 + headScale * 1.35,
+    z + 0.21 + headScale * 1.35,
+    [palette[0] * 1.04, palette[1] * 1.04, palette[2] * 0.99],
+  );
+
+  const legColor = [palette[0] * 0.9, palette[1] * 0.88, palette[2] * 0.86];
+  appendCuboid(verts, x - 0.22 + sway, y + bob, z - 0.11, x - 0.13 + sway, y + bob + 0.37 + step, z - 0.02, legColor);
+  appendCuboid(verts, x + 0.13 + sway, y + bob, z - 0.11, x + 0.22 + sway, y + bob + 0.37 - step, z - 0.02, legColor);
+  appendCuboid(verts, x - 0.22 + sway, y + bob, z + 0.1, x - 0.13 + sway, y + bob + 0.37 - step, z + 0.19, legColor);
+  appendCuboid(verts, x + 0.13 + sway, y + bob, z + 0.1, x + 0.22 + sway, y + bob + 0.37 + step, z + 0.19, legColor);
+}
+
 function appendMobBox(verts, mob, timeSec) {
   const speed = Math.max(0, mob._speed ?? 0);
-  const stride = Math.min(1, speed / 2.6);
-  const phase = timeSec * (2.3 + stride * 7.2) + mob.id * 1.371;
-  const bob = Math.sin(phase) * (0.012 + stride * 0.05);
-  const sway = Math.cos(phase * 0.7) * (0.006 + stride * 0.03);
-  const width = 0.28 + Math.sin(phase * 0.45) * 0.01;
-  const height = 1.52 + Math.cos(phase * 0.6) * 0.025;
-  const hpRatio = Math.max(0.25, Math.min(1, (mob.health ?? 12) / (mob.maxHealth ?? 12)));
-  const hurtTint = 0.75 + hpRatio * 0.25;
+  const stride = Math.min(1, speed / 2.8);
+  const phase = timeSec * (2 + stride * 7) + (mob.id ?? 0) * 1.173;
+  const bob = Math.sin(phase) * (0.01 + stride * 0.05);
+  const sway = Math.cos(phase * 0.7) * (0.01 + stride * 0.03);
+  const hpRatio = Math.max(0.25, Math.min(1, (mob.health ?? 10) / (mob.maxHealth ?? 10)));
+  const palette = paletteForKind(mob.kind, hpRatio);
+  const stepPhase = phase * (2.1 + stride * 1.8);
 
-  const minX = mob.x - width + sway;
-  const maxX = mob.x + width + sway;
-  const minY = mob.y + bob;
-  const maxY = mob.y + bob + height;
-  const minZ = mob.z - width;
-  const maxZ = mob.z + width;
+  if (mob.kind === "villager" || mob.category === "hostile") {
+    appendHumanoid(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob);
+    return;
+  }
 
-  pushQuad(
-    verts,
-    [minX, maxY, minZ],
-    [maxX, maxY, minZ],
-    [maxX, maxY, maxZ],
-    [minX, maxY, maxZ],
-    [0.96 * hurtTint, 0.36 * hpRatio, 0.34 * hpRatio],
-  );
-  pushQuad(
-    verts,
-    [minX, minY, maxZ],
-    [maxX, minY, maxZ],
-    [maxX, minY, minZ],
-    [minX, minY, minZ],
-    [0.55 * hurtTint, 0.14 * hpRatio, 0.14 * hpRatio],
-  );
-  pushQuad(
-    verts,
-    [minX, minY, maxZ],
-    [maxX, minY, maxZ],
-    [maxX, maxY, maxZ],
-    [minX, maxY, maxZ],
-    [0.84 * hurtTint, 0.2 * hpRatio, 0.18 * hpRatio],
-  );
-  pushQuad(
-    verts,
-    [maxX, minY, minZ],
-    [minX, minY, minZ],
-    [minX, maxY, minZ],
-    [maxX, maxY, minZ],
-    [0.76 * hurtTint, 0.18 * hpRatio, 0.17 * hpRatio],
-  );
-  pushQuad(
-    verts,
-    [minX, minY, minZ],
-    [minX, minY, maxZ],
-    [minX, maxY, maxZ],
-    [minX, maxY, minZ],
-    [0.69 * hurtTint, 0.15 * hpRatio, 0.15 * hpRatio],
-  );
-  pushQuad(
-    verts,
-    [maxX, minY, maxZ],
-    [maxX, minY, minZ],
-    [maxX, maxY, minZ],
-    [maxX, maxY, maxZ],
-    [0.69 * hurtTint, 0.15 * hpRatio, 0.15 * hpRatio],
-  );
+  if (mob.kind === "chicken") {
+    appendQuadruped(verts, mob.x, mob.y + 0.02, mob.z, palette, stepPhase, sway, bob, 0.34, 0.14);
+    return;
+  }
+
+  if (mob.kind === "sheep") {
+    appendQuadruped(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob, 0.72, 0.18);
+    return;
+  }
+
+  if (mob.kind === "cow") {
+    appendQuadruped(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob, 0.68, 0.2);
+    return;
+  }
+
+  appendQuadruped(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob, 0.6, 0.18);
 }
 
 export function createWebGLRenderer(canvas) {

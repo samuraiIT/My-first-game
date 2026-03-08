@@ -97,8 +97,9 @@ test("world meta exposes generated locations with at least one castle", () => {
 
   const meta = world.getWorldMeta();
   assert.equal(Array.isArray(meta.locations), true);
-  assert.equal(meta.locations.length >= 3, true);
+  assert.equal(meta.locations.length >= 5, true);
   assert.equal(meta.locations.some((loc) => loc.type === "castle"), true);
+  assert.equal(meta.locations.some((loc) => loc.type === "village"), true);
 });
 
 test("generated castle has stone walls around its center", () => {
@@ -129,4 +130,20 @@ test("generated castle has stone walls around its center", () => {
 
   assert.equal(wallSamples > 0, true);
   assert.equal(stoneSamples / wallSamples > 0.45, true);
+});
+
+test("generated world contains cloud blocks in upper sky layer", () => {
+  const world = createWorldState({ seed: 934201 });
+  world.generate();
+
+  let cloudCount = 0;
+  for (let y = WORLD.sizeY - 12; y < WORLD.sizeY - 1; y += 1) {
+    for (let z = 0; z < WORLD.sizeZ; z += 1) {
+      for (let x = 0; x < WORLD.sizeX; x += 1) {
+        if (world.getBlock(x, y, z) === BLOCK.CLOUD) cloudCount += 1;
+      }
+    }
+  }
+
+  assert.equal(cloudCount > 0, true);
 });

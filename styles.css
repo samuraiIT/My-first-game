@@ -122,6 +122,20 @@ body {
   margin-top: -10px;
 }
 
+#sunDisc {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  left: 50%;
+  top: 12%;
+  margin-left: -26px;
+  border: 3px solid rgba(255, 251, 207, 0.88);
+  background: #fff6a8;
+  box-shadow: 0 0 34px rgba(255, 234, 130, 0.7);
+  opacity: 0.9;
+  transform: translate(-50%, -50%);
+}
+
 #crosshair::before,
 #crosshair::after {
   content: "";
@@ -156,6 +170,76 @@ body {
   font-size: 0.92rem;
 }
 
+#vitalsBar {
+  position: absolute;
+  left: 50%;
+  bottom: 90px;
+  transform: translateX(-50%);
+  width: min(420px, 92vw);
+  display: grid;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  row-gap: 4px;
+}
+
+#heartsRow,
+#hungerRow {
+  display: grid;
+  grid-template-columns: repeat(10, 16px);
+  gap: 3px;
+  min-height: 16px;
+}
+
+.icon-cell {
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.32);
+}
+
+.icon-heart-full {
+  background: linear-gradient(180deg, #ff9da0 0%, #ff5454 55%, #bb1f2f 100%);
+}
+
+.icon-heart-half {
+  background: linear-gradient(90deg, #ff5f67 0%, #ff5f67 50%, rgba(65, 23, 26, 0.8) 50%, rgba(65, 23, 26, 0.8) 100%);
+}
+
+.icon-heart-empty {
+  background: rgba(42, 26, 30, 0.75);
+}
+
+.icon-hunger-full {
+  background: linear-gradient(180deg, #ffc089 0%, #f98e3d 58%, #bb5f1a 100%);
+}
+
+.icon-hunger-half {
+  background: linear-gradient(90deg, #f39a4c 0%, #f39a4c 50%, rgba(72, 42, 19, 0.8) 50%, rgba(72, 42, 19, 0.8) 100%);
+}
+
+.icon-hunger-empty {
+  background: rgba(57, 37, 22, 0.72);
+}
+
+#xpBar {
+  width: min(340px, 84vw);
+  height: 9px;
+  border: 1px solid rgba(0, 0, 0, 0.56);
+  background: rgba(15, 24, 15, 0.82);
+}
+
+#xpFill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #6ce84f 0%, #9cfb67 100%);
+}
+
+#xpLabel {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #bfffac;
+}
+
 #hotbar {
   position: absolute;
   left: 50%;
@@ -163,6 +247,21 @@ body {
   transform: translateX(-50%);
   display: flex;
   gap: 6px;
+}
+
+#heldItem {
+  position: absolute;
+  right: 48px;
+  bottom: 38px;
+  width: 122px;
+  height: 122px;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  border-radius: 14px 12px 10px 20px;
+  background: linear-gradient(160deg, rgba(244, 244, 244, 0.95) 0%, rgba(166, 166, 166, 0.9) 38%, rgba(115, 115, 115, 0.88) 100%);
+  transform-origin: 82% 88%;
+  transform: rotate(-12deg);
+  box-shadow: 0 14px 22px rgba(0, 0, 0, 0.36);
+  opacity: 0.84;
 }
 
 .hotbar-slot {
@@ -401,6 +500,17 @@ body {
   #targetInfo {
     bottom: 92px;
     font-size: 0.84rem;
+  }
+
+  #vitalsBar {
+    bottom: 84px;
+  }
+
+  #heldItem {
+    width: 84px;
+    height: 84px;
+    right: 18px;
+    bottom: 30px;
   }
 
   .settings-panel {
