@@ -1,4 +1,4 @@
-import { BLOCK, BLOCK_DEF } from "../game/constants.js";
+import { BLOCK, BLOCK_DEF, ITEM, ITEM_DEF } from "../game/constants.js";
 
 export const CRAFTING_RECIPES = {
   planks_from_wood: {
@@ -37,6 +37,24 @@ export const CRAFTING_RECIPES = {
     in: { [BLOCK.SAND]: 3 },
     out: { [BLOCK.SANDSTONE]: 1 },
   },
+  wooden_pickaxe: {
+    id: "wooden_pickaxe",
+    name: "Деревянная кирка",
+    in: { [BLOCK.WOOD]: 2, [BLOCK.PLANK]: 2 },
+    out: { [ITEM.WOODEN_PICKAXE]: 1 },
+  },
+  stone_pickaxe: {
+    id: "stone_pickaxe",
+    name: "Каменная кирка",
+    in: { [BLOCK.COBBLE]: 3, [BLOCK.WOOD]: 1 },
+    out: { [ITEM.STONE_PICKAXE]: 1 },
+  },
+  wooden_sword: {
+    id: "wooden_sword",
+    name: "Деревянный меч",
+    in: { [BLOCK.PLANK]: 2, [BLOCK.WOOD]: 1 },
+    out: { [ITEM.WOODEN_SWORD]: 1 },
+  },
 };
 
 export function getRecipeList() {
@@ -47,7 +65,7 @@ export function getRecipeList() {
       .map(([itemId, qty]) => `${BLOCK_DEF[Number(itemId)]?.name ?? itemId} x${qty}`)
       .join(", "),
     out: Object.entries(recipe.out)
-      .map(([itemId, qty]) => `${BLOCK_DEF[Number(itemId)]?.name ?? itemId} x${qty}`)
+      .map(([itemId, qty]) => `${BLOCK_DEF[Number(itemId)]?.name ?? ITEM_DEF[Number(itemId)]?.name ?? itemId} x${qty}`)
       .join(", "),
   }));
 }

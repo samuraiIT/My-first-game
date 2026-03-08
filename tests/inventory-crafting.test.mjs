@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { BLOCK } from "../src/game/constants.js";
+import { BLOCK, ITEM } from "../src/game/constants.js";
 import { craftRecipe } from "../src/server/crafting.js";
 import { createInventory } from "../src/server/inventory.js";
 
@@ -39,4 +39,12 @@ test("crafting sandstone from sand works", () => {
   assert.equal(result.ok, true);
   assert.equal(inventory.count(BLOCK.SAND), 3);
   assert.equal(inventory.count(BLOCK.SANDSTONE), 1);
+});
+
+test("crafting tool recipe produces item entry", () => {
+  const inventory = createInventory({ [BLOCK.WOOD]: 3, [BLOCK.PLANK]: 2 });
+  const result = craftRecipe(inventory, "wooden_pickaxe");
+
+  assert.equal(result.ok, true);
+  assert.equal(inventory.count(ITEM.WOODEN_PICKAXE), 1);
 });

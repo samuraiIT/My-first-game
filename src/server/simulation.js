@@ -1,4 +1,4 @@
-import { BLOCK, BLOCK_DEF, HOTBAR_BLOCKS, MOB, PASSIVE_MOB, PLAYER, WORLD } from "../game/constants.js";
+import { BLOCK, BLOCK_DEF, HOTBAR_SLOTS, ITEM, ITEM_DEF, MOB, PASSIVE_MOB, PLAYER, WORLD } from "../game/constants.js";
 import { raycastVoxel } from "../game/raycast.js";
 import {
   loadInventoryObject,
@@ -107,9 +107,24 @@ export function createLocalServer(optionsOrStorage = {}) {
   world.rebuildAllChunkMeshes();
 
   const inventory = createInventory(initialInventoryObject ?? loadInventoryObject(storage));
+  const starterBlockCount = (blockId) => {
+    if (blockId === BLOCK.TORCH) return 20;
+    if (blockId === BLOCK.GLASS) return 28;
+    return 44;
+  };
   if (inventory.isEmpty()) {
-    for (const blockId of HOTBAR_BLOCKS) {
-      inventory.add(blockId, blockId === BLOCK.WATER ? 16 : 48);
+    for (const slot of HOTBAR_SLOTS) {
+      if (slot.kind === "block") {
+        inventory.add(slot.id, starterBlockCount(slot.id));
+      } else if (slot.kind === "item") {
+        inventory.add(slot.id, 1);
+      }
+    }
+  } else {
+    for (const slot of HOTBAR_SLOTS) {
+      if (slot.kind === "item" && !inventory.has(slot.id, 1)) {
+        inventory.add(slot.id, 1);
+      }
     }
   }
 
@@ -199,6 +214,17 @@ export function createLocalServer(optionsOrStorage = {}) {
     distance: 0,
   };
 
+  const breakState = {
+    active: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    progress: 0,
+    hardness: 1,
+  };
+
+  const ATTACK_ACTION_COOLDOWN = 0.24;
+
   function random() {
     randomState = (randomState * 1664525 + 1013904223) >>> 0;
     return randomState / 4294967295;
@@ -224,6 +250,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     player.drownTimer = 0;
     player.regenTimer = 0;
     player.hurtCooldown = 0;
+    resetBreakState();
     if (message) {
       craftMessage = message;
     }
@@ -1227,16 +1254,114 @@ export function createLocalServer(optionsOrStorage = {}) {
     return target;
   }
 
+  function getSelectedSlot() {
+    return HOTBAR_SLOTS[selectedHotbar] ?? HOTBAR_SLOTS[0] ?? { kind: "block", id: BLOCK.COBBLE };
+  }
+
+  function resetBreakState() {
+    breakState.active = false;
+    breakState.progress = 0;
+    breakState.hardness = 1;
+  }
+
+  function miningGroupForBlock(blockId) {
+    if (blockId === BLOCK.STONE || blockId === BLOCK.COBBLE || blockId === BLOCK.BRICK || blockId === BLOCK.SANDSTONE) return "stone";
+    if (blockId === BLOCK.WOOD || blockId === BLOCK.PLANK) return "wood";
+    if (blockId === BLOCK.GLASS) return "glass";
+    if (blockId === BLOCK.LEAVES || blockId === BLOCK.TORCH) return "fragile";
+    return "soft";
+  }
+
+  function blockHardness(blockId) {
+    const group = miningGroupForBlock(blockId);
+    if (group === "stone") return 1.85;
+    if (group === "wood") return 1.15;
+    if (group === "glass") return 0.48;
+    if (group === "fragile") return 0.2;
+    return 0.56;
+  }
+
+  function selectedAttackDamage() {
+    const slot = getSelectedSlot();
+    if (slot.kind !== "item") return 3;
+    const def = ITEM_DEF[slot.id];
+    if (!def) return 3;
+    return Math.max(1, Math.floor(def.attackDamage ?? 3));
+  }
+
+  function selectedMiningSpeed(blockId) {
+    const slot = getSelectedSlot();
+    const group = miningGroupForBlock(blockId);
+    let speed = 0.55;
+
+    if (slot.kind === "item") {
+      const def = ITEM_DEF[slot.id];
+      if (def) {
+        speed = Math.max(0.2, Number(def.miningBase) || speed);
+        if (def.toolType === "pickaxe") {
+          if (group === "stone") {
+            speed += (def.miningTier ?? 0) >= 2 ? 1.85 : 1.1;
+          } else if (group === "glass") {
+            speed += 0.45;
+          } else if (group === "wood") {
+            speed += 0.25;
+          }
+        } else if (def.toolType === "sword") {
+          if (group === "fragile") speed += 0.25;
+          if (group === "stone") speed *= 0.6;
+        }
+      }
+    } else if (group === "stone") {
+      speed *= 0.45;
+    }
+
+    return speed;
+  }
+
+  function updateBreakingProgress(dt) {
+    if (!input.breaking || !target.hit || target.block === BLOCK.AIR) {
+      resetBreakState();
+      return false;
+    }
+    if (breakCooldown > 0) return false;
+
+    if (
+      !breakState.active ||
+      breakState.x !== target.x ||
+      breakState.y !== target.y ||
+      breakState.z !== target.z ||
+      world.getBlock(target.x, target.y, target.z) !== target.block
+    ) {
+      breakState.active = true;
+      breakState.x = target.x;
+      breakState.y = target.y;
+      breakState.z = target.z;
+      breakState.progress = 0;
+      breakState.hardness = blockHardness(target.block);
+    }
+
+    const miningSpeed = selectedMiningSpeed(target.block);
+    breakState.progress += Math.max(0.01, miningSpeed) * dt;
+
+    if (breakState.progress >= breakState.hardness) {
+      tryBreak();
+      breakCooldown = BREAK_ACTION_COOLDOWN;
+      return true;
+    }
+    return false;
+  }
+
   function tryBreak() {
     if (!target.hit || target.block === BLOCK.AIR) return;
 
     const broken = target.block;
-    world.setBlock(target.x, target.y, target.z, BLOCK.AIR, true);
+    if (!world.setBlock(target.x, target.y, target.z, BLOCK.AIR, true)) return;
 
     const drop = BLOCK_DEF[broken].drop;
     if (drop !== null && drop !== undefined) {
       inventory.add(drop, 1);
     }
+    resetBreakState();
   }
 
   function tryAttackMob() {
@@ -1273,7 +1398,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     if (bestIndex === -1) return false;
 
     const mob = mobs[bestIndex];
-    mob.health -= 4;
+    mob.health -= selectedAttackDamage();
     mob.attackCharge = 0;
     mob.attackCooldown = Math.max(mob.attackCooldown, 0.3);
     mob.stunTimer = Math.max(mob.stunTimer, mobConfig.hitStun);
@@ -1298,7 +1423,10 @@ export function createLocalServer(optionsOrStorage = {}) {
   function tryPlace() {
     if (!target.hit) return;
 
-    const blockId = HOTBAR_BLOCKS[selectedHotbar];
+    const slot = getSelectedSlot();
+    if (slot.kind !== "block") return;
+
+    const blockId = slot.id;
     if (!inventory.has(blockId, 1)) return;
 
     const px = target.x + target.nx;
@@ -1332,7 +1460,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   }
 
   function setSelectedHotbar(index) {
-    selectedHotbar = clamp(index, 0, HOTBAR_BLOCKS.length - 1);
+    selectedHotbar = clamp(index, 0, HOTBAR_SLOTS.length - 1);
   }
 
   function craft(recipeId) {
@@ -1360,13 +1488,15 @@ export function createLocalServer(optionsOrStorage = {}) {
     updateMobs(dt);
     computeTarget();
 
-    if (input.breaking && breakCooldown <= 0) {
-      if (target.hit && target.block !== BLOCK.AIR) {
-        tryBreak();
-      } else {
-        tryAttackMob();
+    if (input.breaking && target.hit && target.block !== BLOCK.AIR) {
+      updateBreakingProgress(dt);
+    } else {
+      resetBreakState();
+      if (input.breaking && breakCooldown <= 0) {
+        if (tryAttackMob()) {
+          breakCooldown = ATTACK_ACTION_COOLDOWN;
+        }
       }
-      breakCooldown = BREAK_ACTION_COOLDOWN;
     }
 
     if (input.placing && placeCooldown <= 0) {
@@ -1407,9 +1537,11 @@ export function createLocalServer(optionsOrStorage = {}) {
         y: target.y,
         z: target.z,
         block: target.block,
+        breakProgress: breakState.active ? breakState.progress : 0,
+        breakHardness: breakState.active ? breakState.hardness : 0,
       },
       selectedHotbar,
-      hotbar: [...HOTBAR_BLOCKS],
+      hotbar: HOTBAR_SLOTS.map((slot) => ({ kind: slot.kind, id: slot.id })),
       inventory: inventory.toObject(),
       recipes: getRecipeList(),
       craftMessage,

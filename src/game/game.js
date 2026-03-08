@@ -1,4 +1,4 @@
-import { BLOCK_DEF, GAME_TITLE, HOTBAR_BLOCKS, PLAYER } from "./constants.js";
+import { BLOCK_DEF, GAME_TITLE, HOTBAR_SLOTS, ITEM_DEF, PLAYER } from "./constants.js";
 import { createServerConnection } from "./serverConnection.js";
 import * as storageApi from "./storage.js";
 import { createWebGLRenderer } from "./webglRenderer.js";
@@ -28,6 +28,17 @@ function biomeLabel(biome) {
   if (biome === "taiga") return "тайга";
   if (biome === "savanna") return "саванна";
   return "равнины";
+}
+
+function slotDefinition(slot) {
+  if (!slot) return null;
+  if (slot.kind === "item") return ITEM_DEF[slot.id] ?? null;
+  return BLOCK_DEF[slot.id] ?? null;
+}
+
+function slotLabel(slot) {
+  const def = slotDefinition(slot);
+  return def?.name ?? `${slot?.kind ?? "slot"}:${slot?.id ?? "?"}`;
 }
 
 const SETTINGS_BOUNDS = {
@@ -74,6 +85,7 @@ export function createGame(doc = document, win = window) {
   const inventoryText = doc.getElementById("inventoryText");
   const craftText = doc.getElementById("craftText");
   const locationText = doc.getElementById("locationText");
+  const breakOverlay = doc.getElementById("breakOverlay");
   const sunDisc = doc.getElementById("sunDisc");
   const moonDisc = doc.getElementById("moonDisc");
   const starField = doc.getElementById("starField");
@@ -319,7 +331,7 @@ export function createGame(doc = document, win = window) {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
       "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | M: radar | [ / ]: mouse sens | " +
-      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: блок | Z/X/C/V/B/N: крафт " +
+      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: слот (инструменты+блоки) | Z/X/C/V/B/N/G/H/J: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
 
@@ -419,9 +431,20 @@ export function createGame(doc = document, win = window) {
     statusText.textContent = "Нажми на экран для захвата мыши";
   }
 
+  function currentHotbarSlots(state) {
+    if (Array.isArray(state?.hotbar) && state.hotbar.length > 0) {
+      return state.hotbar;
+    }
+    return HOTBAR_SLOTS;
+  }
+
   function hotbarSignature(state) {
     const inv = state.inventory;
-    return HOTBAR_BLOCKS.map((id, idx) => `${idx}:${inv[id] ?? 0}`).join("|") + `|sel:${selectedHotbar}`;
+    const slots = currentHotbarSlots(state);
+    return slots
+      .map((slot, idx) => `${idx}:${slot.kind}:${slot.id}:${inv[slot.id] ?? 0}`)
+      .join("|")
+      .concat(`|sel:${selectedHotbar}`);
   }
 
   function computeDanger(state, hp, maxHp, air, maxAir) {
@@ -451,20 +474,23 @@ export function createGame(doc = document, win = window) {
 
   function buildHotbarUI(state) {
     hotbarRoot.innerHTML = "";
+    const slots = currentHotbarSlots(state);
 
-    HOTBAR_BLOCKS.forEach((blockId, idx) => {
+    slots.forEach((slotRef, idx) => {
       const slot = doc.createElement("div");
       slot.className = "hotbar-slot";
       if (idx === selectedHotbar) slot.classList.add("active");
+      if (slotRef.kind === "item") slot.classList.add("item-slot");
 
       const colorSwatch = doc.createElement("span");
       colorSwatch.className = "hotbar-color";
-      const c = BLOCK_DEF[blockId].color;
+      const def = slotDefinition(slotRef);
+      const c = def?.color ?? [190, 190, 190];
       colorSwatch.style.background = `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 
-      const count = state.inventory[blockId] ?? 0;
+      const count = state.inventory[slotRef.id] ?? 0;
       const label = doc.createElement("span");
-      label.textContent = `${idx + 1} ${BLOCK_DEF[blockId].name} (${count})`;
+      label.textContent = `${idx + 1} ${slotLabel(slotRef)} (${count})`;
 
       slot.append(colorSwatch, label);
       hotbarRoot.append(slot);
@@ -543,9 +569,14 @@ export function createGame(doc = document, win = window) {
       quickStats.textContent = `${danger.label} | Биом:${biome} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Aggro:${mobCount} | Passive:${passiveCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
     }
 
+    const selectedSlot = currentHotbarSlots(state)[selectedHotbar] ?? HOTBAR_SLOTS[0];
     if (state.target.hit) {
       const blockName = BLOCK_DEF[state.target.block].name;
-      targetInfo.textContent = `Цель: ${blockName} @ ${state.target.x}, ${state.target.y}, ${state.target.z}`;
+      const breakHardness = Number.isFinite(state.target.breakHardness) ? state.target.breakHardness : 0;
+      const breakProgress = Number.isFinite(state.target.breakProgress) ? state.target.breakProgress : 0;
+      const breakPct = breakHardness > 0 ? Math.round(clamp(breakProgress / breakHardness, 0, 1) * 100) : 0;
+      const breakLabel = breakHardness > 0 ? ` | break:${breakPct}%` : "";
+      targetInfo.textContent = `Цель: ${blockName} @ ${state.target.x}, ${state.target.y}, ${state.target.z}${breakLabel}`;
     } else {
       targetInfo.textContent = "Цель: ---";
     }
@@ -564,14 +595,18 @@ export function createGame(doc = document, win = window) {
       .filter(([, qty]) => qty > 0)
       .sort((a, b) => Number(a[0]) - Number(b[0]))
       .slice(0, 6)
-      .map(([id, qty]) => `${BLOCK_DEF[Number(id)]?.name ?? id}:${qty}`)
+      .map(([id, qty]) => {
+        const itemId = Number(id);
+        const name = BLOCK_DEF[itemId]?.name ?? ITEM_DEF[itemId]?.name ?? id;
+        return `${name}:${qty}`;
+      })
       .join(" | ");
 
-    inventoryText.textContent = `Инвентарь: ${inventoryEntries || "пусто"}`;
+    inventoryText.textContent = `Инвентарь: ${inventoryEntries || "пусто"} | Слот:${slotLabel(selectedSlot)}`;
 
     const recipeHints = state.recipes.map((r) => `${r.id}: ${r.in} -> ${r.out}`).join(" | ");
     const prefix = state.craftMessage ? `${state.craftMessage}. ` : "";
-    craftText.textContent = `${prefix}Крафт: Z/X/C. ${recipeHints}`;
+    craftText.textContent = `${prefix}Крафт: Z/X/C/V/B/N. ${recipeHints}`;
 
     renderStatIcons(heartsRow, hp, maxHp, "icon-heart-full", "icon-heart-half", "icon-heart-empty");
     renderStatIcons(hungerRow, stamina, maxStamina, "icon-hunger-full", "icon-hunger-half", "icon-hunger-empty");
@@ -590,6 +625,14 @@ export function createGame(doc = document, win = window) {
       const ratio = clamp(1 - actionCooldown / Math.max(0.001, actionCooldownMax), 0, 1);
       actionCooldownFill.style.transform = `scaleX(${ratio.toFixed(3)})`;
       actionCooldownFill.style.opacity = (0.3 + ratio * 0.7).toFixed(2);
+    }
+
+    if (breakOverlay) {
+      const breakHardness = Number.isFinite(state.target?.breakHardness) ? state.target.breakHardness : 0;
+      const breakProgress = Number.isFinite(state.target?.breakProgress) ? state.target.breakProgress : 0;
+      const ratio = breakHardness > 0 ? clamp(breakProgress / breakHardness, 0, 1) : 0;
+      breakOverlay.style.opacity = ratio > 0 ? (0.16 + ratio * 0.84).toFixed(2) : "0";
+      breakOverlay.style.transform = `scale(${(0.72 + ratio * 0.34).toFixed(3)}) rotate(45deg)`;
     }
 
     const headingDeg = headingFromYaw(state.player?.yaw ?? 0);
@@ -655,8 +698,8 @@ export function createGame(doc = document, win = window) {
     }
 
     if (heldItem) {
-      const blockId = HOTBAR_BLOCKS[selectedHotbar] ?? HOTBAR_BLOCKS[0];
-      const color = BLOCK_DEF[blockId]?.color ?? [185, 185, 185];
+      const selected = currentHotbarSlots(state)[selectedHotbar] ?? HOTBAR_SLOTS[0];
+      const color = slotDefinition(selected)?.color ?? [185, 185, 185];
       const motion = Math.hypot(state.player?.x ?? 0, state.player?.z ?? 0);
       const bob = Math.sin(motion * 1.6 + performance.now() * 0.007) * 4.5;
       heldItem.style.background = `linear-gradient(155deg, rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.96) 0%, rgba(235, 235, 235, 0.92) 42%, rgba(92, 92, 92, 0.88) 100%)`;
@@ -815,6 +858,15 @@ export function createGame(doc = document, win = window) {
     if (code === "KeyN") {
       connection.craft("sandstone_from_sand");
     }
+    if (code === "KeyG") {
+      connection.craft("wooden_pickaxe");
+    }
+    if (code === "KeyH") {
+      connection.craft("stone_pickaxe");
+    }
+    if (code === "KeyJ") {
+      connection.craft("wooden_sword");
+    }
   }
 
   function setupSettingsControls() {
@@ -911,7 +963,8 @@ export function createGame(doc = document, win = window) {
       if (settingsPanelOpen) return;
 
       if (/^[1-8]$/.test(key)) {
-        selectedHotbar = clamp(Number(key) - 1, 0, HOTBAR_BLOCKS.length - 1);
+        const slotCount = snapshot?.hotbar?.length ?? HOTBAR_SLOTS.length;
+        selectedHotbar = clamp(Number(key) - 1, 0, Math.max(0, slotCount - 1));
       }
 
       if (code === "KeyW") input.forward = true;

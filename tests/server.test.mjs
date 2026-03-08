@@ -39,6 +39,8 @@ test("server tick produces snapshots and updates meshes queue", () => {
   assert.equal(typeof snapshot.player.biome, "string");
   assert.equal(Number.isFinite(snapshot.player.actionCooldown), true);
   assert.equal(Number.isFinite(snapshot.player.actionCooldownMax), true);
+  assert.equal(Array.isArray(snapshot.hotbar), true);
+  assert.equal(snapshot.hotbar[0]?.kind === "item" || snapshot.hotbar[0]?.kind === "block", true);
 });
 
 test("server crafting modifies authoritative inventory", () => {
@@ -487,4 +489,54 @@ test("server builder assault ramps can breach fortified player walls at night", 
   assert.equal(sawBuilder, true);
   assert.equal(maxMobY >= centerY + 2 || reachedInnerRing, true);
   assert.equal(reachedInnerRing || minHealth < PLAYER.maxHealth, true);
+});
+
+test("tool tiers affect block break speed (pickaxe faster than sword on stone)", () => {
+  const centerX = 22;
+  const centerY = 12;
+  const centerZ = 22;
+  const server = createTestServer({
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+  });
+
+  for (let z = centerZ - 4; z <= centerZ + 6; z += 1) {
+    for (let x = centerX - 4; x <= centerX + 4; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  // Target stone block at eye-level in front of player.
+  server.world.setBlock(centerX, centerY + 1, centerZ + 2, BLOCK.STONE, false);
+  server.setView(0, 0);
+
+  // Slot 2 -> wooden sword (slow mining on stone)
+  server.setSelectedHotbar(2);
+  server.setInput({ breaking: true });
+  for (let i = 0; i < 20; i += 1) {
+    server.tick(0.05);
+  }
+  const withSword = server.getSnapshot();
+  const stillStoneAfterSword = server.world.getBlock(centerX, centerY + 1, centerZ + 2);
+
+  // Slot 1 -> stone pickaxe (fast mining on stone)
+  server.setSelectedHotbar(1);
+  for (let i = 0; i < 20; i += 1) {
+    server.tick(0.05);
+  }
+  server.setInput({ breaking: false });
+
+  const afterPickaxe = server.world.getBlock(centerX, centerY + 1, centerZ + 2);
+
+  assert.equal(withSword.target.breakHardness > 0, true);
+  assert.equal(stillStoneAfterSword, BLOCK.STONE);
+  assert.equal(afterPickaxe, BLOCK.AIR);
 });

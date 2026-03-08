@@ -157,6 +157,16 @@ body {
   margin-top: -10px;
 }
 
+#breakOverlay {
+  position: absolute;
+  inset: -5px;
+  border: 2px solid rgba(255, 224, 150, 0.9);
+  box-shadow: 0 0 10px rgba(255, 204, 94, 0.55);
+  opacity: 0;
+  transform: scale(0.72) rotate(45deg);
+  transition: opacity 90ms linear, transform 90ms linear;
+}
+
 #sunDisc {
   position: absolute;
   width: 52px;
@@ -375,12 +385,21 @@ body {
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45), 0 0 14px rgba(255, 216, 102, 0.5);
 }
 
+.hotbar-slot.item-slot {
+  background: rgba(34, 20, 8, 0.55);
+  border-color: rgba(255, 205, 128, 0.58);
+}
+
 .hotbar-color {
   width: 24px;
   height: 24px;
   border-radius: 5px;
   border: 1px solid rgba(0, 0, 0, 0.45);
   margin-bottom: 3px;
+}
+
+.hotbar-slot.item-slot .hotbar-color {
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
 }
 
 .settings-panel {
@@ -594,6 +613,10 @@ body {
   #actionCooldown {
     width: 56px;
     top: calc(50% + 16px);
+  }
+
+  #breakOverlay {
+    inset: -4px;
   }
 
   #vitalsBar {

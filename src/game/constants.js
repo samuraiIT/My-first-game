@@ -88,16 +88,54 @@ export const BLOCK_DEF = {
   [BLOCK.CACTUS]: { name: "Кактус", color: [76, 144, 74], solid: true, placeable: true, drop: BLOCK.CACTUS },
 };
 
-export const HOTBAR_BLOCKS = [
-  BLOCK.DRY_GRASS,
-  BLOCK.DIRT,
-  BLOCK.STONE,
-  BLOCK.COBBLE,
-  BLOCK.WOOD,
-  BLOCK.SANDSTONE,
-  BLOCK.GLASS,
-  BLOCK.TORCH,
+export const ITEM = {
+  WOODEN_PICKAXE: 1001,
+  STONE_PICKAXE: 1002,
+  WOODEN_SWORD: 1003,
+};
+
+export const ITEM_DEF = {
+  [ITEM.WOODEN_PICKAXE]: {
+    name: "Деревянная кирка",
+    color: [180, 141, 95],
+    kind: "tool",
+    toolType: "pickaxe",
+    attackDamage: 3,
+    miningBase: 0.72,
+    miningTier: 1,
+  },
+  [ITEM.STONE_PICKAXE]: {
+    name: "Каменная кирка",
+    color: [158, 162, 170],
+    kind: "tool",
+    toolType: "pickaxe",
+    attackDamage: 4,
+    miningBase: 0.88,
+    miningTier: 2,
+  },
+  [ITEM.WOODEN_SWORD]: {
+    name: "Деревянный меч",
+    color: [198, 126, 96],
+    kind: "weapon",
+    toolType: "sword",
+    attackDamage: 6,
+    miningBase: 0.45,
+    miningTier: 0,
+  },
+};
+
+export const HOTBAR_SLOTS = [
+  { kind: "item", id: ITEM.WOODEN_PICKAXE },
+  { kind: "item", id: ITEM.STONE_PICKAXE },
+  { kind: "item", id: ITEM.WOODEN_SWORD },
+  { kind: "block", id: BLOCK.COBBLE },
+  { kind: "block", id: BLOCK.WOOD },
+  { kind: "block", id: BLOCK.SANDSTONE },
+  { kind: "block", id: BLOCK.GLASS },
+  { kind: "block", id: BLOCK.TORCH },
 ];
+
+export const HOTBAR_BLOCKS = HOTBAR_SLOTS.filter((slot) => slot.kind === "block").map((slot) => slot.id);
 
 export const STORAGE_KEYS = {
   patches: "voxelcraft_patches_v2",
