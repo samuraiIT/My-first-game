@@ -12,6 +12,7 @@ Minecraft-подобный прототип, Stage 2+:
 - Oxygen/drowning + passive regeneration
 - Hostile mobs (authoritative spawn/chase/attack)
 - Animated mob rendering + HUD danger indicator (SAFE/CAUTION/DANGER)
+- Siege cycle: ночью мобы агрессивнее, днем пассивнее
 
 ## Запуск
 

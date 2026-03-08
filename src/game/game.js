@@ -264,7 +264,7 @@ export function createGame(doc = document, win = window) {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
       "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | [ / ]: mouse sens | " +
-      "ЛКМ: ломать/бить моба | ПКМ: ставить | строй стены/ямы против мобов | 1-8: блок | Z/X/C: крафт " +
+      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строй стены/ямы | 1-8: блок | Z/X/C: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
 
@@ -428,11 +428,12 @@ export function createGame(doc = document, win = window) {
     const hpLabel = `${hp}/${maxHp}`;
     const meshQueue = Number.isFinite(state.meshQueue) ? state.meshQueue : 0;
     const danger = computeDanger(state, hp, maxHp, air, maxAir);
+    const siegePhase = state.siege?.phase === "night" ? "Ночь" : "День";
 
     if (quickStats) {
       quickStats.classList.remove("danger-low", "danger-medium", "danger-high");
       quickStats.classList.add(`danger-${danger.level}`);
-      quickStats.textContent = `${danger.label} | HP: ${hpLabel} | Air: ${airLabel} | Mobs: ${mobCount} | FPS: ${fpsDisplay} | MeshQ: ${meshQueue}`;
+      quickStats.textContent = `${danger.label} | Осада:${siegePhase} | HP:${hpLabel} | Air:${airLabel} | Mobs:${mobCount} | FPS:${fpsDisplay} | MeshQ:${meshQueue}`;
     }
 
     if (state.target.hit) {

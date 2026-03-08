@@ -45,6 +45,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   const initialPatchObject = options.initialPatchObject ?? null;
   const initialPlayerState = options.initialPlayerState ?? null;
   const initialInventoryObject = options.initialInventoryObject ?? null;
+  const initialDayTime = Number.isFinite(options.initialDayTime) ? options.initialDayTime : 0.28;
   const mobConfig = { ...MOB, ...(options.mobConfig ?? {}) };
 
   const world = createWorldState();
@@ -107,10 +108,11 @@ export function createLocalServer(optionsOrStorage = {}) {
   let selectedHotbar = 0;
   let breakCooldown = 0;
   let placeCooldown = 0;
-  let dayTime = 0.28;
+  let dayTime = ((initialDayTime % 1) + 1) % 1;
   let craftMessage = "";
   let randomState = ((WORLD.seed ^ 0x9e3779b9) >>> 0) + 1;
   let mobSpawnTimer = 0;
+  let siegeNightFactor = 0;
   let nextMobId = 1;
   const mobs = [];
 
@@ -129,6 +131,11 @@ export function createLocalServer(optionsOrStorage = {}) {
   function random() {
     randomState = (randomState * 1664525 + 1013904223) >>> 0;
     return randomState / 4294967295;
+  }
+
+  function computeNightFactor() {
+    const daylight = 0.5 + 0.5 * Math.sin(dayTime * Math.PI * 2);
+    return clamp((0.55 - daylight) / 0.55, 0, 1);
   }
 
   function respawnPlayer(message = "") {
@@ -315,6 +322,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         attackCooldown: 0.45 + random() * 0.55,
         attackCharge: 0,
         stunTimer: 0,
+        alertTimer: 0,
         air: mobConfig.maxAirSeconds,
         drownTimer: 0,
       });
@@ -385,15 +393,34 @@ export function createLocalServer(optionsOrStorage = {}) {
   }
 
   function updateMobs(dt) {
-    const spawnInterval = Math.max(0.05, mobConfig.spawnInterval);
+    const siegeEnabled = mobConfig.enableSiegeCycle !== false;
+    const nightFactor = siegeEnabled ? computeNightFactor() : 0;
+    siegeNightFactor = nightFactor;
+
+    const spawnIntervalMultiplier = siegeEnabled
+      ? lerp(mobConfig.daySpawnIntervalMultiplier, mobConfig.nightSpawnIntervalMultiplier, nightFactor)
+      : 1;
+    const spawnInterval = Math.max(0.05, mobConfig.spawnInterval * spawnIntervalMultiplier);
     mobSpawnTimer -= dt;
     if (mobSpawnTimer <= 0) {
       spawnMobNearPlayer();
       mobSpawnTimer += spawnInterval;
     }
 
-    const damage = Math.max(1, Math.floor(mobConfig.attackDamage));
-    const attackCooldown = Math.max(0.2, mobConfig.attackCooldown);
+    const aggroRadiusMultiplier = siegeEnabled
+      ? lerp(mobConfig.dayAggroMultiplier, mobConfig.nightAggroMultiplier, nightFactor)
+      : 1;
+    const speedMultiplier = siegeEnabled ? lerp(mobConfig.daySpeedMultiplier, mobConfig.nightSpeedMultiplier, nightFactor) : 1;
+    const attackCooldownMultiplier = siegeEnabled
+      ? lerp(mobConfig.dayAttackCooldownMultiplier, mobConfig.nightAttackCooldownMultiplier, nightFactor)
+      : 1;
+    const damageMultiplier = siegeEnabled ? lerp(mobConfig.dayDamageMultiplier, mobConfig.nightDamageMultiplier, nightFactor) : 1;
+
+    const aggroRadius = Math.max(1.2, mobConfig.aggroRadius * aggroRadiusMultiplier);
+    const dayPassiveRadius = Math.max(0.5, mobConfig.dayPassiveRadius);
+    const provokedDuration = Math.max(0, mobConfig.provokedDuration);
+    const damage = Math.max(1, Math.floor(mobConfig.attackDamage * damageMultiplier));
+    const attackCooldown = Math.max(0.2, mobConfig.attackCooldown * attackCooldownMultiplier);
     const attackWindup = Math.max(0.05, mobConfig.attackWindup);
     const playerHurtCooldown = Math.max(0.1, mobConfig.playerHurtCooldown);
 
@@ -401,6 +428,7 @@ export function createLocalServer(optionsOrStorage = {}) {
       const mob = mobs[i];
       mob.attackCooldown = Math.max(0, mob.attackCooldown - dt);
       mob.stunTimer = Math.max(0, mob.stunTimer - dt);
+      mob.alertTimer = Math.max(0, mob.alertTimer - dt);
 
       const speedMul = updateMobEnvironment(mob, dt);
       if (mob.health <= 0) {
@@ -412,8 +440,12 @@ export function createLocalServer(optionsOrStorage = {}) {
       let dz = player.z - mob.z;
       const distXZ = Math.hypot(dx, dz);
 
-      if (mob.stunTimer <= 0 && distXZ > mobConfig.attackRadius * 0.86 && distXZ <= mobConfig.aggroRadius) {
-        const moveDist = Math.min(mobConfig.speed * speedMul * dt, distXZ);
+      const passiveDay = siegeEnabled && nightFactor < 0.35;
+      const inPassiveRange = distXZ <= dayPassiveRadius || mob.alertTimer > 0;
+      const canChase = distXZ <= aggroRadius && (!passiveDay || inPassiveRange);
+
+      if (mob.stunTimer <= 0 && distXZ > mobConfig.attackRadius * 0.86 && canChase) {
+        const moveDist = Math.min(mobConfig.speed * speedMul * speedMultiplier * dt, distXZ);
         if (moveDist > 0.001 && distXZ > 0.001) {
           moveMobBy(mob, (dx / distXZ) * moveDist, (dz / distXZ) * moveDist);
         }
@@ -425,8 +457,9 @@ export function createLocalServer(optionsOrStorage = {}) {
       const dist3 = Math.hypot(dx, dy, dz);
       const canMelee = dist3 <= mobConfig.attackRadius && Math.abs(dy) <= 1.6;
       const hasSight = canMelee ? hasMobLineOfSightToPlayer(mob) : false;
+      const canAttack = canMelee && hasSight && canChase;
 
-      if (canMelee && hasSight && mob.attackCooldown <= 0) {
+      if (canAttack && mob.attackCooldown <= 0) {
         mob.attackCharge += dt;
         if (mob.attackCharge >= attackWindup) {
           if (player.hurtCooldown <= 0) {
@@ -438,6 +471,10 @@ export function createLocalServer(optionsOrStorage = {}) {
         }
       } else {
         mob.attackCharge = Math.max(0, mob.attackCharge - dt * 1.8);
+      }
+
+      if (canChase && distXZ <= Math.max(dayPassiveRadius, mobConfig.attackRadius + 0.5)) {
+        mob.alertTimer = Math.max(mob.alertTimer, provokedDuration * 0.3);
       }
 
       if (mob.health <= 0) {
@@ -661,6 +698,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     mob.attackCharge = 0;
     mob.attackCooldown = Math.max(mob.attackCooldown, 0.3);
     mob.stunTimer = Math.max(mob.stunTimer, mobConfig.hitStun);
+    mob.alertTimer = Math.max(mob.alertTimer, Math.max(1, mobConfig.provokedDuration));
 
     const awayX = mob.x - player.x;
     const awayZ = mob.z - player.z;
@@ -784,6 +822,10 @@ export function createLocalServer(optionsOrStorage = {}) {
       inventory: inventory.toObject(),
       recipes: getRecipeList(),
       craftMessage,
+      siege: {
+        nightFactor: siegeNightFactor,
+        phase: siegeNightFactor >= 0.5 ? "night" : "day",
+      },
       mobs: mobs.map((mob) => ({
         id: mob.id,
         x: mob.x,

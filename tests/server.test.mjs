@@ -195,6 +195,79 @@ test("server spawns hostile mobs and applies contact damage", () => {
   assert.equal(minHealth < PLAYER.maxHealth, true);
 });
 
+test("server siege mode: night is aggressive, day is passive", () => {
+  const centerX = 20;
+  const centerY = 12;
+  const centerZ = 20;
+  const baseConfig = {
+    maxCount: 2,
+    speed: 1.4,
+    aggroRadius: 12,
+    attackRadius: 1.8,
+    attackDamage: 3,
+    attackCooldown: 0.25,
+    attackWindup: 0.08,
+    playerHurtCooldown: 0.15,
+    spawnRadiusMin: 2.2,
+    spawnRadiusMax: 2.8,
+    spawnInterval: 0.05,
+    dayPassiveRadius: 0.8,
+    dayAggroMultiplier: 0.25,
+    daySpeedMultiplier: 0.6,
+    dayDamageMultiplier: 0.6,
+    nightAggroMultiplier: 1.3,
+    nightSpeedMultiplier: 1.2,
+    nightDamageMultiplier: 1.2,
+    maxHealth: 8,
+  };
+
+  const dayServer = createTestServer({
+    initialDayTime: 0.25,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: baseConfig,
+  });
+  const nightServer = createTestServer({
+    initialDayTime: 0.75,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: baseConfig,
+  });
+
+  for (let z = centerZ - 5; z <= centerZ + 5; z += 1) {
+    for (let x = centerX - 5; x <= centerX + 5; x += 1) {
+      dayServer.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      nightServer.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        dayServer.world.setBlock(x, y, z, BLOCK.AIR, false);
+        nightServer.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  let dayMinHealth = PLAYER.maxHealth;
+  let nightMinHealth = PLAYER.maxHealth;
+  for (let i = 0; i < 320; i += 1) {
+    dayServer.tick(0.05);
+    nightServer.tick(0.05);
+    dayMinHealth = Math.min(dayMinHealth, dayServer.getSnapshot().player.health);
+    nightMinHealth = Math.min(nightMinHealth, nightServer.getSnapshot().player.health);
+  }
+
+  assert.equal(dayMinHealth, PLAYER.maxHealth);
+  assert.equal(nightMinHealth < PLAYER.maxHealth, true);
+});
+
 test("server mobs are stopped by built walls and cannot hit through them", () => {
   const storage = createMemoryStorage();
   const centerX = 28;
