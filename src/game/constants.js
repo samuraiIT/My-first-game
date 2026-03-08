@@ -49,18 +49,40 @@ export const STORAGE_KEYS = {
   patches: "voxelcraft_patches_v2",
   player: "voxelcraft_player_v2",
   inventory: "voxelcraft_inventory_v2",
+  settings: "voxelcraft_settings_v1",
 };
 
 export const PLAYER = {
   radius: 0.32,
   height: 1.8,
   eyeHeight: 1.62,
+  maxHealth: 20,
+  maxAirSeconds: 10,
   gravity: -24,
   jumpVel: 8.8,
   speed: 4.7,
   sprintSpeed: 7.1,
   airControl: 0.22,
   friction: 13,
+  fallDamageThreshold: 11.5,
+  fallDamageScale: 1.6,
+  drownDamage: 2,
+  drownDamageInterval: 1,
+  regenAmount: 1,
+  regenInterval: 2,
+};
+
+export const MOB = {
+  maxCount: 8,
+  speed: 2.4,
+  aggroRadius: 18,
+  attackRadius: 1.6,
+  attackDamage: 3,
+  attackCooldown: 1.2,
+  spawnRadiusMin: 7,
+  spawnRadiusMax: 20,
+  spawnInterval: 2.5,
+  maxHealth: 12,
 };
 
 export const RENDER = {

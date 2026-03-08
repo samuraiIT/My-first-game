@@ -1,5 +1,6 @@
 import { BLOCK_DEF, GAME_TITLE, HOTBAR_BLOCKS, PLAYER } from "./constants.js";
 import { createServerConnection } from "./serverConnection.js";
+import * as storageApi from "./storage.js";
 import { createWebGLRenderer } from "./webglRenderer.js";
 
 function clamp(v, min, max) {
@@ -10,27 +11,136 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
+function normalizeAngle(angle) {
+  const tau = Math.PI * 2;
+  let out = (angle + Math.PI) % tau;
+  if (out < 0) out += tau;
+  return out - Math.PI;
+}
+
+function lerpAngle(a, b, t) {
+  const delta = normalizeAngle(b - a);
+  return normalizeAngle(a + delta * t);
+}
+
+const SETTINGS_BOUNDS = {
+  mouseSensitivity: [0.0008, 0.006],
+  exposure: [0.8, 1.8],
+  fogNear: [8, 70],
+  fogFar: [70, 220],
+  vignetteStrength: [0, 1],
+};
+
+const DEFAULT_SETTINGS = {
+  mouseSensitivity: 0.0023,
+  invertY: false,
+  sprintLock: false,
+  exposure: 1.32,
+  fogNear: 18,
+  fogFar: 130,
+  vignetteStrength: 1,
+};
+
+const GRAPHICS_PRESETS = {
+  low: { exposure: 1.18, fogNear: 10, fogFar: 92, vignetteStrength: 0.25 },
+  medium: { exposure: 1.28, fogNear: 16, fogFar: 122, vignetteStrength: 0.65 },
+  high: { exposure: 1.4, fogNear: 24, fogFar: 170, vignetteStrength: 1 },
+};
+
+function clampSetting(name, value) {
+  const [min, max] = SETTINGS_BOUNDS[name];
+  return clamp(value, min, max);
+}
+
+const loadGameSettingsSafe =
+  typeof storageApi.loadGameSettings === "function" ? storageApi.loadGameSettings : () => ({});
+const saveGameSettingsSafe =
+  typeof storageApi.saveGameSettings === "function" ? storageApi.saveGameSettings : () => {};
+
 export function createGame(doc = document, win = window) {
   const canvas = doc.getElementById("gameCanvas");
   const statusText = doc.getElementById("statusText");
+  const hintText = doc.getElementById("hintText");
   const targetInfo = doc.getElementById("targetInfo");
   const hotbarRoot = doc.getElementById("hotbar");
   const inventoryText = doc.getElementById("inventoryText");
   const craftText = doc.getElementById("craftText");
+  const settingsPanel = doc.getElementById("settingsPanel");
+  const tabControlsBtn = doc.getElementById("tabControlsBtn");
+  const tabGraphicsBtn = doc.getElementById("tabGraphicsBtn");
+  const controlsGroup = doc.getElementById("controlsGroup");
+  const graphicsGroup = doc.getElementById("graphicsGroup");
+  const mouseSensitivityInput = doc.getElementById("mouseSensitivity");
+  const mouseSensitivityValue = doc.getElementById("mouseSensitivityValue");
+  const invertYInput = doc.getElementById("invertY");
+  const sprintLockInput = doc.getElementById("sprintLock");
+  const exposureInput = doc.getElementById("exposure");
+  const exposureValue = doc.getElementById("exposureValue");
+  const fogNearInput = doc.getElementById("fogNear");
+  const fogNearValue = doc.getElementById("fogNearValue");
+  const fogFarInput = doc.getElementById("fogFar");
+  const fogFarValue = doc.getElementById("fogFarValue");
+  const vignetteStrengthInput = doc.getElementById("vignetteStrength");
+  const vignetteStrengthValue = doc.getElementById("vignetteStrengthValue");
+  const presetLowBtn = doc.getElementById("presetLowBtn");
+  const presetMediumBtn = doc.getElementById("presetMediumBtn");
+  const presetHighBtn = doc.getElementById("presetHighBtn");
+  const resetSettingsBtn = doc.getElementById("resetSettingsBtn");
+  const cancelSettingsBtn = doc.getElementById("cancelSettingsBtn");
+  const applySettingsBtn = doc.getElementById("applySettingsBtn");
+  const saveResumeBtn = doc.getElementById("saveResumeBtn");
+  const closeConfirmDialog = doc.getElementById("closeConfirmDialog");
+  const closeConfirmDiscardBtn = doc.getElementById("closeConfirmDiscardBtn");
+  const closeConfirmContinueBtn = doc.getElementById("closeConfirmContinueBtn");
+  const closeConfirmApplyBtn = doc.getElementById("closeConfirmApplyBtn");
 
-  if (!canvas || !statusText || !targetInfo || !hotbarRoot || !inventoryText || !craftText) {
+  if (!canvas || !statusText || !hintText || !targetInfo || !hotbarRoot || !inventoryText || !craftText) {
     throw new Error("Game DOM nodes not found");
   }
+
+  const hasSettingsUi =
+    !!settingsPanel &&
+    !!tabControlsBtn &&
+    !!tabGraphicsBtn &&
+    !!controlsGroup &&
+    !!graphicsGroup &&
+    !!mouseSensitivityInput &&
+    !!mouseSensitivityValue &&
+    !!invertYInput &&
+    !!sprintLockInput &&
+    !!exposureInput &&
+    !!exposureValue &&
+    !!fogNearInput &&
+    !!fogNearValue &&
+    !!fogFarInput &&
+    !!fogFarValue &&
+    !!vignetteStrengthInput &&
+    !!vignetteStrengthValue;
+  const hasPresetUi = !!presetLowBtn && !!presetMediumBtn && !!presetHighBtn && !!resetSettingsBtn;
+  const hasApplyUi = !!cancelSettingsBtn && !!applySettingsBtn;
+  const hasResumeUi = !!saveResumeBtn;
+  const hasCloseConfirmUi = !!closeConfirmDialog && !!closeConfirmDiscardBtn && !!closeConfirmContinueBtn && !!closeConfirmApplyBtn;
 
   doc.title = GAME_TITLE;
 
   const renderer = createWebGLRenderer(canvas);
+  const loadedSettings = loadGameSettingsSafe(win.localStorage);
 
   let snapshot = null;
   let renderCamera = null;
   let selectedHotbar = 0;
   let yaw = 0;
   let pitch = 0;
+  let mouseSensitivity = clampSetting("mouseSensitivity", loadedSettings.mouseSensitivity ?? DEFAULT_SETTINGS.mouseSensitivity);
+  let invertY = loadedSettings.invertY ?? DEFAULT_SETTINGS.invertY;
+  let sprintLock = loadedSettings.sprintLock ?? DEFAULT_SETTINGS.sprintLock;
+  let exposure = clampSetting("exposure", loadedSettings.exposure ?? DEFAULT_SETTINGS.exposure);
+  let fogNear = clampSetting("fogNear", loadedSettings.fogNear ?? DEFAULT_SETTINGS.fogNear);
+  let fogFar = clampSetting("fogFar", loadedSettings.fogFar ?? DEFAULT_SETTINGS.fogFar);
+  let vignetteStrength = clampSetting(
+    "vignetteStrength",
+    loadedSettings.vignetteStrength ?? DEFAULT_SETTINGS.vignetteStrength,
+  );
 
   const input = {
     forward: false,
@@ -48,6 +158,210 @@ export function createGame(doc = document, win = window) {
   let fpsTime = 0;
   let fpsDisplay = 0;
   let lastHotbarSignature = "";
+  let settingsPanelOpen = false;
+  let settingsTab = "controls";
+  let settingsSnapshot = null;
+  let settingsDirty = false;
+  let closeConfirmOpen = false;
+
+  function normalizeFogRange() {
+    fogNear = clampSetting("fogNear", fogNear);
+    fogFar = clampSetting("fogFar", fogFar);
+    if (fogFar <= fogNear + 1) {
+      fogFar = clampSetting("fogFar", fogNear + 1);
+    }
+  }
+
+  function currentSettings() {
+    return {
+      mouseSensitivity,
+      invertY,
+      sprintLock,
+      exposure,
+      fogNear,
+      fogFar,
+      vignetteStrength,
+    };
+  }
+
+  function setSettingsTab(nextTab) {
+    settingsTab = nextTab === "graphics" ? "graphics" : "controls";
+    refreshSettingsUi();
+  }
+
+  function setCloseConfirmOpen(nextOpen) {
+    closeConfirmOpen = !!nextOpen;
+    refreshSettingsUi();
+    refreshStatusText();
+  }
+
+  function persistSettings() {
+    saveGameSettingsSafe(currentSettings(), win.localStorage);
+  }
+
+  function applyRenderSettings() {
+    normalizeFogRange();
+    if (typeof renderer.setPostFxOptions === "function") {
+      renderer.setPostFxOptions({
+        exposure,
+        fogNear,
+        fogFar,
+        vignetteStrength,
+      });
+    }
+  }
+
+  function matchesPreset(preset) {
+    return (
+      Math.abs(exposure - preset.exposure) <= 0.011 &&
+      Math.abs(fogNear - preset.fogNear) <= 0.51 &&
+      Math.abs(fogFar - preset.fogFar) <= 0.51 &&
+      Math.abs(vignetteStrength - preset.vignetteStrength) <= 0.011
+    );
+  }
+
+  function refreshPresetButtons() {
+    if (!hasPresetUi) return;
+    presetLowBtn.classList.toggle("active", matchesPreset(GRAPHICS_PRESETS.low));
+    presetMediumBtn.classList.toggle("active", matchesPreset(GRAPHICS_PRESETS.medium));
+    presetHighBtn.classList.toggle("active", matchesPreset(GRAPHICS_PRESETS.high));
+  }
+
+  function applySettingsPatch(next, options = {}) {
+    const persist = options.persist ?? true;
+    const refreshUi = options.refreshUi ?? true;
+
+    if (Number.isFinite(next.mouseSensitivity)) {
+      mouseSensitivity = clampSetting("mouseSensitivity", next.mouseSensitivity);
+    }
+    if (typeof next.invertY === "boolean") {
+      invertY = next.invertY;
+    }
+    if (typeof next.sprintLock === "boolean") {
+      sprintLock = next.sprintLock;
+    }
+    if (Number.isFinite(next.exposure)) {
+      exposure = clampSetting("exposure", next.exposure);
+    }
+    if (Number.isFinite(next.fogNear)) {
+      fogNear = clampSetting("fogNear", next.fogNear);
+    }
+    if (Number.isFinite(next.fogFar)) {
+      fogFar = clampSetting("fogFar", next.fogFar);
+    }
+    if (Number.isFinite(next.vignetteStrength)) {
+      vignetteStrength = clampSetting("vignetteStrength", next.vignetteStrength);
+    }
+
+    applyRenderSettings();
+    if (persist) persistSettings();
+    refreshHintText();
+    if (refreshUi) refreshSettingsUi();
+  }
+
+  function refreshHintText() {
+    const sens = mouseSensitivity.toFixed(4);
+    hintText.textContent =
+      "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | [ / ]: mouse sens | " +
+      "ЛКМ: ломать | ПКМ: ставить | 1-8: блок | Z/X/C: крафт " +
+      `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
+  }
+
+  function refreshSettingsUi() {
+    if (!hasSettingsUi) return;
+    normalizeFogRange();
+    settingsPanel.classList.toggle("hidden", !settingsPanelOpen);
+    tabControlsBtn.classList.toggle("active", settingsTab === "controls");
+    tabGraphicsBtn.classList.toggle("active", settingsTab === "graphics");
+    controlsGroup.classList.toggle("hidden", settingsTab !== "controls");
+    graphicsGroup.classList.toggle("hidden", settingsTab !== "graphics");
+
+    mouseSensitivityInput.value = String(mouseSensitivity);
+    mouseSensitivityValue.textContent = mouseSensitivity.toFixed(4);
+
+    invertYInput.checked = invertY;
+    sprintLockInput.checked = sprintLock;
+
+    exposureInput.value = String(exposure);
+    exposureValue.textContent = exposure.toFixed(2);
+
+    fogNearInput.value = String(fogNear);
+    fogNearValue.textContent = String(Math.round(fogNear));
+    fogFarInput.min = String(Math.max(70, Math.round(fogNear + 1)));
+    fogFarInput.value = String(fogFar);
+    fogFarValue.textContent = String(Math.round(fogFar));
+
+    vignetteStrengthInput.value = String(vignetteStrength);
+    vignetteStrengthValue.textContent = vignetteStrength.toFixed(2);
+
+    if (hasApplyUi) {
+      applySettingsBtn.disabled = !settingsDirty || closeConfirmOpen;
+      cancelSettingsBtn.textContent = settingsDirty ? "Cancel" : "Close";
+      cancelSettingsBtn.disabled = closeConfirmOpen;
+    }
+    if (hasResumeUi) {
+      saveResumeBtn.disabled = closeConfirmOpen;
+    }
+
+    if (hasCloseConfirmUi) {
+      closeConfirmDialog.classList.toggle("hidden", !closeConfirmOpen);
+    }
+
+    refreshPresetButtons();
+  }
+
+  function openSettingsPanel() {
+    settingsSnapshot = currentSettings();
+    settingsDirty = false;
+    closeConfirmOpen = false;
+    settingsPanelOpen = true;
+    input.breaking = false;
+    input.placing = false;
+    refreshSettingsUi();
+    refreshStatusText();
+  }
+
+  function closeSettingsPanel(commit, force = false) {
+    if (!settingsPanelOpen) return true;
+
+    if (!commit && settingsDirty && !force) {
+      if (hasCloseConfirmUi) {
+        setCloseConfirmOpen(true);
+        return false;
+      }
+    }
+
+    if (!commit && settingsDirty && settingsSnapshot) {
+      applySettingsPatch(settingsSnapshot, { persist: false, refreshUi: false });
+    }
+    if (commit && settingsDirty) {
+      persistSettings();
+    }
+
+    settingsSnapshot = null;
+    settingsDirty = false;
+    closeConfirmOpen = false;
+    settingsPanelOpen = false;
+    refreshSettingsUi();
+    refreshStatusText();
+    return true;
+  }
+
+  function refreshStatusText() {
+    if (settingsPanelOpen) {
+      if (closeConfirmOpen) {
+        statusText.textContent = `Есть несохраненные изменения (${connection.mode}). Discard/Apply или Continue Editing`;
+        return;
+      }
+      statusText.textContent = `Настройки открыты (${connection.mode}). Apply сохранить, Save & Resume вернуться в игру`;
+      return;
+    }
+    if (doc.pointerLockElement === canvas) {
+      statusText.textContent = `Authoritative режим (${connection.mode}): активно`;
+      return;
+    }
+    statusText.textContent = "Нажми на экран для захвата мыши";
+  }
 
   function hotbarSignature(state) {
     const inv = state.inventory;
@@ -79,11 +393,18 @@ export function createGame(doc = document, win = window) {
   }
 
   function updateHud(state) {
+    const hp = Number.isFinite(state.player?.health) ? state.player.health : PLAYER.maxHealth;
+    const maxHp = Number.isFinite(state.player?.maxHealth) ? state.player.maxHealth : PLAYER.maxHealth;
+    const air = Number.isFinite(state.player?.air) ? state.player.air : PLAYER.maxAirSeconds;
+    const maxAir = Number.isFinite(state.player?.maxAir) ? state.player.maxAir : PLAYER.maxAirSeconds;
+    const airLabel = `${air.toFixed(1)}/${maxAir.toFixed(1)}`;
+    const mobCount = Array.isArray(state.mobs) ? state.mobs.length : 0;
+
     if (state.target.hit) {
       const blockName = BLOCK_DEF[state.target.block].name;
-      targetInfo.textContent = `Блок: ${blockName} (${state.target.x}, ${state.target.y}, ${state.target.z}) | FPS: ${fpsDisplay} | MeshQ: ${state.meshQueue}`;
+      targetInfo.textContent = `Блок: ${blockName} (${state.target.x}, ${state.target.y}, ${state.target.z}) | HP: ${hp}/${maxHp} | Air: ${airLabel} | Mobs: ${mobCount} | FPS: ${fpsDisplay} | MeshQ: ${state.meshQueue}`;
     } else {
-      targetInfo.textContent = `Блок: --- | FPS: ${fpsDisplay} | MeshQ: ${state.meshQueue}`;
+      targetInfo.textContent = `Блок: --- | HP: ${hp}/${maxHp} | Air: ${airLabel} | Mobs: ${mobCount} | FPS: ${fpsDisplay} | MeshQ: ${state.meshQueue}`;
     }
 
     const inventoryEntries = Object.entries(state.inventory)
@@ -110,6 +431,10 @@ export function createGame(doc = document, win = window) {
   }
 
   function lockPointer() {
+    if (settingsPanelOpen) {
+      const closed = closeSettingsPanel(false);
+      if (!closed) return;
+    }
     if (doc.pointerLockElement !== canvas) {
       canvas.requestPointerLock();
     }
@@ -153,9 +478,98 @@ export function createGame(doc = document, win = window) {
     }
   }
 
+  function setupSettingsControls() {
+    if (!hasSettingsUi) return;
+
+    const applyPreviewPatch = (next) => {
+      if (settingsPanelOpen) settingsDirty = true;
+      if (closeConfirmOpen) closeConfirmOpen = false;
+      applySettingsPatch(next, { persist: false, refreshUi: false });
+      refreshSettingsUi();
+      refreshStatusText();
+    };
+
+    const onInputChange = () => {
+      applyPreviewPatch({
+        mouseSensitivity: Number(mouseSensitivityInput.value),
+        invertY: invertYInput.checked,
+        sprintLock: sprintLockInput.checked,
+        exposure: Number(exposureInput.value),
+        fogNear: Number(fogNearInput.value),
+        fogFar: Number(fogFarInput.value),
+        vignetteStrength: Number(vignetteStrengthInput.value),
+      });
+    };
+
+    tabControlsBtn.addEventListener("click", () => setSettingsTab("controls"));
+    tabGraphicsBtn.addEventListener("click", () => setSettingsTab("graphics"));
+
+    mouseSensitivityInput.addEventListener("input", onInputChange);
+    invertYInput.addEventListener("change", onInputChange);
+    sprintLockInput.addEventListener("change", onInputChange);
+    exposureInput.addEventListener("input", onInputChange);
+    fogNearInput.addEventListener("input", onInputChange);
+    fogFarInput.addEventListener("input", onInputChange);
+    vignetteStrengthInput.addEventListener("input", onInputChange);
+
+    if (hasPresetUi) {
+      presetLowBtn.addEventListener("click", () => applyPreviewPatch(GRAPHICS_PRESETS.low));
+      presetMediumBtn.addEventListener("click", () => applyPreviewPatch(GRAPHICS_PRESETS.medium));
+      presetHighBtn.addEventListener("click", () => applyPreviewPatch(GRAPHICS_PRESETS.high));
+      resetSettingsBtn.addEventListener("click", () => applyPreviewPatch(DEFAULT_SETTINGS));
+    }
+
+    if (hasApplyUi) {
+      cancelSettingsBtn.addEventListener("click", () => closeSettingsPanel(false));
+      applySettingsBtn.addEventListener("click", () => closeSettingsPanel(true));
+    }
+    if (hasResumeUi) {
+      saveResumeBtn.addEventListener("click", () => {
+        const closed = closeSettingsPanel(true, true);
+        if (closed) {
+          lockPointer();
+        }
+      });
+    }
+
+    if (hasCloseConfirmUi) {
+      closeConfirmDiscardBtn.addEventListener("click", () => closeSettingsPanel(false, true));
+      closeConfirmContinueBtn.addEventListener("click", () => setCloseConfirmOpen(false));
+      closeConfirmApplyBtn.addEventListener("click", () => closeSettingsPanel(true, true));
+    }
+  }
+
   function setupInput() {
     win.addEventListener("keydown", (event) => {
       const { code, key } = event;
+
+      if (hasSettingsUi && code === "KeyO") {
+        event.preventDefault();
+        if (!settingsPanelOpen) {
+          openSettingsPanel();
+          if (doc.pointerLockElement === canvas) {
+            doc.exitPointerLock();
+          }
+        } else {
+          const closed = closeSettingsPanel(false);
+          if (closed) {
+            lockPointer();
+          }
+        }
+        return;
+      }
+
+      if (hasSettingsUi && code === "Escape" && settingsPanelOpen) {
+        event.preventDefault();
+        if (closeConfirmOpen) {
+          setCloseConfirmOpen(false);
+        } else {
+          closeSettingsPanel(false);
+        }
+        return;
+      }
+
+      if (settingsPanelOpen) return;
 
       if (/^[1-8]$/.test(key)) {
         selectedHotbar = clamp(Number(key) - 1, 0, HOTBAR_BLOCKS.length - 1);
@@ -167,6 +581,18 @@ export function createGame(doc = document, win = window) {
       if (code === "KeyD") input.right = true;
       if (code === "Space") input.jump = true;
       if (code === "ShiftLeft" || code === "ShiftRight") input.sprint = true;
+      if (code === "CapsLock") {
+        applySettingsPatch({ sprintLock: !sprintLock });
+      }
+      if (code === "KeyI") {
+        applySettingsPatch({ invertY: !invertY });
+      }
+      if (code === "BracketLeft") {
+        applySettingsPatch({ mouseSensitivity: mouseSensitivity - 0.0002 });
+      }
+      if (code === "BracketRight") {
+        applySettingsPatch({ mouseSensitivity: mouseSensitivity + 0.0002 });
+      }
 
       applyCraftHotkey(code);
     });
@@ -196,20 +622,16 @@ export function createGame(doc = document, win = window) {
     win.addEventListener("mousemove", (event) => {
       if (doc.pointerLockElement !== canvas) return;
 
-      const sensitivity = 0.0023;
-      yaw -= event.movementX * sensitivity;
-      pitch -= event.movementY * sensitivity;
+      yaw = normalizeAngle(yaw - event.movementX * mouseSensitivity);
+      const ySign = invertY ? 1 : -1;
+      pitch += event.movementY * mouseSensitivity * ySign;
       pitch = clamp(pitch, -1.54, 1.54);
     });
 
     win.addEventListener("contextmenu", (event) => event.preventDefault());
 
     doc.addEventListener("pointerlockchange", () => {
-      if (doc.pointerLockElement === canvas) {
-        statusText.textContent = `Authoritative режим (${connection.mode}): активно`;
-      } else {
-        statusText.textContent = "Нажми на экран для захвата мыши";
-      }
+      refreshStatusText();
     });
 
     win.addEventListener("beforeunload", () => {
@@ -230,7 +652,10 @@ export function createGame(doc = document, win = window) {
       fpsTime = 0;
     }
 
-    connection.setInput(input);
+    connection.setInput({
+      ...input,
+      sprint: input.sprint || sprintLock,
+    });
     connection.setView({ yaw, pitch });
     connection.setSelectedHotbar(selectedHotbar);
 
@@ -239,7 +664,7 @@ export function createGame(doc = document, win = window) {
       renderCamera.x = lerp(renderCamera.x, snapshot.player.x, smooth);
       renderCamera.y = lerp(renderCamera.y, snapshot.player.y + PLAYER.eyeHeight, smooth);
       renderCamera.z = lerp(renderCamera.z, snapshot.player.z, smooth);
-      renderCamera.yaw = lerp(renderCamera.yaw, snapshot.player.yaw, smooth);
+      renderCamera.yaw = lerpAngle(renderCamera.yaw, snapshot.player.yaw, smooth);
       renderCamera.pitch = lerp(renderCamera.pitch, snapshot.player.pitch, smooth);
 
       renderer.render({
@@ -261,7 +686,12 @@ export function createGame(doc = document, win = window) {
     onResize();
     win.addEventListener("resize", onResize);
 
+    applyRenderSettings();
     setupInput();
+    setupSettingsControls();
+    refreshHintText();
+    refreshSettingsUi();
+    refreshStatusText();
     connection.start();
 
     statusText.textContent = "Инициализация authoritative server...";

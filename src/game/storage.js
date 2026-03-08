@@ -37,10 +37,15 @@ export function parsePlayerState(raw) {
     const z = Number(parsed.z);
     const yaw = Number(parsed.yaw);
     const pitch = Number(parsed.pitch);
+    const health = Number(parsed.health);
+    const air = Number(parsed.air);
 
     if (![x, y, z, yaw, pitch].every(Number.isFinite)) return null;
 
-    return { x, y, z, yaw, pitch };
+    const out = { x, y, z, yaw, pitch };
+    if (Number.isFinite(health)) out.health = health;
+    if (Number.isFinite(air)) out.air = air;
+    return out;
   } catch {
     return null;
   }
@@ -59,6 +64,34 @@ export function parseInventoryObject(raw) {
       if (!Number.isFinite(qty) || qty <= 0) continue;
       out[itemId] = Math.floor(qty);
     }
+
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function parseGameSettings(raw) {
+  if (!raw) return {};
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+
+    const out = {};
+    const mouseSensitivity = Number(parsed.mouseSensitivity);
+    const exposure = Number(parsed.exposure);
+    const fogNear = Number(parsed.fogNear);
+    const fogFar = Number(parsed.fogFar);
+    const vignetteStrength = Number(parsed.vignetteStrength);
+
+    if (Number.isFinite(mouseSensitivity)) out.mouseSensitivity = mouseSensitivity;
+    if (typeof parsed.invertY === "boolean") out.invertY = parsed.invertY;
+    if (typeof parsed.sprintLock === "boolean") out.sprintLock = parsed.sprintLock;
+    if (Number.isFinite(exposure)) out.exposure = exposure;
+    if (Number.isFinite(fogNear)) out.fogNear = fogNear;
+    if (Number.isFinite(fogFar)) out.fogFar = fogFar;
+    if (Number.isFinite(vignetteStrength)) out.vignetteStrength = vignetteStrength;
 
     return out;
   } catch {
@@ -94,4 +127,14 @@ export function loadInventoryObject(storage = globalThis.localStorage, key = STO
 export function saveInventoryObject(inventoryObject, storage = globalThis.localStorage, key = STORAGE_KEYS.inventory) {
   if (!hasStorage(storage)) return;
   storage.setItem(key, JSON.stringify(inventoryObject));
+}
+
+export function loadGameSettings(storage = globalThis.localStorage, key = STORAGE_KEYS.settings) {
+  if (!hasStorage(storage)) return {};
+  return parseGameSettings(storage.getItem(key));
+}
+
+export function saveGameSettings(settings, storage = globalThis.localStorage, key = STORAGE_KEYS.settings) {
+  if (!hasStorage(storage)) return;
+  storage.setItem(key, JSON.stringify(settings));
 }

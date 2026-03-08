@@ -1,4 +1,4 @@
-import { BLOCK, BLOCK_DEF, HOTBAR_BLOCKS, PLAYER, WORLD } from "../game/constants.js";
+import { BLOCK, BLOCK_DEF, HOTBAR_BLOCKS, MOB, PLAYER, WORLD } from "../game/constants.js";
 import { raycastVoxel } from "../game/raycast.js";
 import {
   loadInventoryObject,
@@ -45,6 +45,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   const initialPatchObject = options.initialPatchObject ?? null;
   const initialPlayerState = options.initialPlayerState ?? null;
   const initialInventoryObject = options.initialInventoryObject ?? null;
+  const mobConfig = { ...MOB, ...(options.mobConfig ?? {}) };
 
   const world = createWorldState();
   world.generate();
@@ -69,6 +70,11 @@ export function createLocalServer(optionsOrStorage = {}) {
     vy: 0,
     vz: 0,
     grounded: false,
+    fallSpeed: 0,
+    health: PLAYER.maxHealth,
+    air: PLAYER.maxAirSeconds,
+    drownTimer: 0,
+    regenTimer: 0,
   };
 
   const savedPlayer = initialPlayerState ?? loadPlayerState(storage);
@@ -78,6 +84,12 @@ export function createLocalServer(optionsOrStorage = {}) {
     player.z = clamp(savedPlayer.z, 1, WORLD.sizeZ - 1);
     player.yaw = savedPlayer.yaw;
     player.pitch = clamp(savedPlayer.pitch, -1.54, 1.54);
+    if (Number.isFinite(savedPlayer.health)) {
+      player.health = clamp(savedPlayer.health, 1, PLAYER.maxHealth);
+    }
+    if (Number.isFinite(savedPlayer.air)) {
+      player.air = clamp(savedPlayer.air, 0, PLAYER.maxAirSeconds);
+    }
   }
 
   const input = {
@@ -96,6 +108,10 @@ export function createLocalServer(optionsOrStorage = {}) {
   let placeCooldown = 0;
   let dayTime = 0.28;
   let craftMessage = "";
+  let randomState = ((WORLD.seed ^ 0x9e3779b9) >>> 0) + 1;
+  let mobSpawnTimer = 0;
+  let nextMobId = 1;
+  const mobs = [];
 
   const target = {
     hit: false,
@@ -108,6 +124,166 @@ export function createLocalServer(optionsOrStorage = {}) {
     block: BLOCK.AIR,
     distance: 0,
   };
+
+  function random() {
+    randomState = (randomState * 1664525 + 1013904223) >>> 0;
+    return randomState / 4294967295;
+  }
+
+  function respawnPlayer(message = "") {
+    player.x = spawn.x;
+    player.y = spawn.y;
+    player.z = spawn.z;
+    player.vx = 0;
+    player.vy = 0;
+    player.vz = 0;
+    player.grounded = false;
+    player.fallSpeed = 0;
+    player.health = PLAYER.maxHealth;
+    player.air = PLAYER.maxAirSeconds;
+    player.drownTimer = 0;
+    player.regenTimer = 0;
+    if (message) {
+      craftMessage = message;
+    }
+  }
+
+  function applyDamage(amount, reason = "") {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const damage = Math.floor(amount);
+    if (damage <= 0) return;
+    player.health = Math.max(0, player.health - damage);
+    player.regenTimer = 0;
+    if (player.health <= 0) {
+      respawnPlayer(reason || "Вы погибли и были возрождены");
+    }
+  }
+
+  function isHeadUnderwater() {
+    const hx = Math.floor(player.x);
+    const hy = Math.floor(player.y + PLAYER.eyeHeight);
+    const hz = Math.floor(player.z);
+    return world.getBlock(hx, hy, hz) === BLOCK.WATER;
+  }
+
+  function updateVitals(dt) {
+    const drownInterval = Math.max(0.05, PLAYER.drownDamageInterval);
+    const regenInterval = Math.max(0.05, PLAYER.regenInterval);
+
+    if (isHeadUnderwater()) {
+      player.air = Math.max(0, player.air - dt);
+      player.regenTimer = 0;
+
+      if (player.air <= 0) {
+        player.drownTimer += dt;
+        while (player.drownTimer >= drownInterval) {
+          applyDamage(PLAYER.drownDamage, "Вы утонули и были возрождены");
+          player.drownTimer = Math.max(0, player.drownTimer - drownInterval);
+        }
+      } else {
+        player.drownTimer = 0;
+      }
+      return;
+    }
+
+    player.air = PLAYER.maxAirSeconds;
+    player.drownTimer = 0;
+
+    if (player.health < PLAYER.maxHealth) {
+      player.regenTimer += dt;
+      while (player.regenTimer >= regenInterval && player.health < PLAYER.maxHealth) {
+        player.health = Math.min(PLAYER.maxHealth, player.health + PLAYER.regenAmount);
+        player.regenTimer -= regenInterval;
+      }
+    } else {
+      player.regenTimer = 0;
+    }
+  }
+
+  function findWalkableSurfaceY(x, z) {
+    if (!world.inBounds(x, 1, z)) return null;
+
+    for (let y = WORLD.sizeY - 3; y >= 1; y -= 1) {
+      const ground = world.getBlock(x, y, z);
+      if (!BLOCK_DEF[ground].solid) continue;
+
+      const body = world.getBlock(x, y + 1, z);
+      const head = world.getBlock(x, y + 2, z);
+      if (body === BLOCK.AIR && head === BLOCK.AIR) {
+        return y;
+      }
+    }
+
+    return null;
+  }
+
+  function spawnMobNearPlayer() {
+    if (mobs.length >= mobConfig.maxCount) return false;
+
+    const attempts = 12;
+    for (let i = 0; i < attempts; i += 1) {
+      const angle = random() * Math.PI * 2;
+      const radius = mobConfig.spawnRadiusMin + random() * (mobConfig.spawnRadiusMax - mobConfig.spawnRadiusMin);
+
+      const mx = clamp(player.x + Math.cos(angle) * radius, 2, WORLD.sizeX - 3);
+      const mz = clamp(player.z + Math.sin(angle) * radius, 2, WORLD.sizeZ - 3);
+      const distToPlayer = Math.hypot(player.x - mx, player.z - mz);
+      if (distToPlayer < mobConfig.spawnRadiusMin * 0.9) continue;
+
+      const surfaceY = findWalkableSurfaceY(Math.floor(mx), Math.floor(mz));
+      if (surfaceY === null) continue;
+
+      mobs.push({
+        id: nextMobId++,
+        x: mx,
+        y: surfaceY + 1,
+        z: mz,
+        health: mobConfig.maxHealth,
+        attackCooldown: 0,
+      });
+      return true;
+    }
+
+    return false;
+  }
+
+  function updateMobs(dt) {
+    const spawnInterval = Math.max(0.05, mobConfig.spawnInterval);
+    mobSpawnTimer -= dt;
+    if (mobSpawnTimer <= 0) {
+      spawnMobNearPlayer();
+      mobSpawnTimer += spawnInterval;
+    }
+
+    const damage = Math.max(1, Math.floor(mobConfig.attackDamage));
+    const attackCooldown = Math.max(0.2, mobConfig.attackCooldown);
+    for (let i = mobs.length - 1; i >= 0; i -= 1) {
+      const mob = mobs[i];
+      mob.attackCooldown = Math.max(0, mob.attackCooldown - dt);
+
+      const dx = player.x - mob.x;
+      const dz = player.z - mob.z;
+      const distXZ = Math.hypot(dx, dz);
+
+      if (distXZ > 0.01 && distXZ <= mobConfig.aggroRadius) {
+        const step = Math.min(mobConfig.speed * dt, distXZ);
+        mob.x += (dx / distXZ) * step;
+        mob.z += (dz / distXZ) * step;
+
+        const surfaceY = findWalkableSurfaceY(Math.floor(mob.x), Math.floor(mob.z));
+        if (surfaceY !== null) {
+          mob.y = surfaceY + 1;
+        }
+      }
+
+      const dy = player.y - mob.y;
+      const dist3 = Math.hypot(dx, dy, dz);
+      if (dist3 <= mobConfig.attackRadius && mob.attackCooldown <= 0) {
+        applyDamage(damage, "Вас убил моб");
+        mob.attackCooldown = attackCooldown;
+      }
+    }
+  }
 
   function collidesAt(px, py, pz) {
     const minX = Math.floor(px - PLAYER.radius);
@@ -178,6 +354,8 @@ export function createLocalServer(optionsOrStorage = {}) {
   }
 
   function updatePlayer(dt) {
+    const wasGrounded = player.grounded;
+
     const yawSin = Math.sin(player.yaw);
     const yawCos = Math.cos(player.yaw);
 
@@ -220,16 +398,33 @@ export function createLocalServer(optionsOrStorage = {}) {
     if (player.grounded && input.jump) {
       player.vy = PLAYER.jumpVel;
       player.grounded = false;
+      player.fallSpeed = 0;
     }
 
     player.vy += PLAYER.gravity * dt;
     player.vy = Math.max(player.vy, -50);
+
+    if (!player.grounded && player.vy < player.fallSpeed) {
+      player.fallSpeed = player.vy;
+    }
 
     moveWithCollision(player.vx * dt, "x");
     moveWithCollision(player.vz * dt, "z");
 
     player.grounded = false;
     moveWithCollision(player.vy * dt, "y");
+
+    if (!wasGrounded && player.grounded) {
+      const impactSpeed = Math.max(0, -player.fallSpeed);
+      const damage = Math.floor((impactSpeed - PLAYER.fallDamageThreshold) * PLAYER.fallDamageScale);
+      if (damage > 0) {
+        applyDamage(damage, "Сильное падение");
+      }
+      player.fallSpeed = 0;
+    }
+    if (player.grounded) {
+      player.fallSpeed = 0;
+    }
 
     player.x = clamp(player.x, PLAYER.radius + 1, WORLD.sizeX - PLAYER.radius - 1);
     player.z = clamp(player.z, PLAYER.radius + 1, WORLD.sizeZ - PLAYER.radius - 1);
@@ -265,6 +460,48 @@ export function createLocalServer(optionsOrStorage = {}) {
     if (drop !== null && drop !== undefined) {
       inventory.add(drop, 1);
     }
+  }
+
+  function tryAttackMob() {
+    if (mobs.length === 0) return false;
+
+    const [fx, fy, fz] = forwardFromYawPitch(player.yaw, player.pitch);
+    const eyeX = player.x;
+    const eyeY = player.y + PLAYER.eyeHeight;
+    const eyeZ = player.z;
+
+    let bestIndex = -1;
+    let bestT = Infinity;
+
+    for (let i = 0; i < mobs.length; i += 1) {
+      const mob = mobs[i];
+      const dx = mob.x - eyeX;
+      const dy = mob.y + 0.9 - eyeY;
+      const dz = mob.z - eyeZ;
+      const t = dx * fx + dy * fy + dz * fz;
+      if (t < 0.25 || t > 3.5) continue;
+
+      const px = eyeX + fx * t;
+      const py = eyeY + fy * t;
+      const pz = eyeZ + fz * t;
+      const miss = Math.hypot(mob.x - px, mob.y + 0.9 - py, mob.z - pz);
+      if (miss > 0.8) continue;
+
+      if (t < bestT) {
+        bestT = t;
+        bestIndex = i;
+      }
+    }
+
+    if (bestIndex === -1) return false;
+
+    const mob = mobs[bestIndex];
+    mob.health -= 4;
+    if (mob.health <= 0) {
+      mobs.splice(bestIndex, 1);
+      craftMessage = "Моб побежден";
+    }
+    return true;
   }
 
   function tryPlace() {
@@ -327,10 +564,16 @@ export function createLocalServer(optionsOrStorage = {}) {
     placeCooldown -= dt;
 
     updatePlayer(dt);
+    updateVitals(dt);
+    updateMobs(dt);
     computeTarget();
 
     if (input.breaking && breakCooldown <= 0) {
-      tryBreak();
+      if (target.hit && target.block !== BLOCK.AIR) {
+        tryBreak();
+      } else {
+        tryAttackMob();
+      }
       breakCooldown = 0.12;
     }
 
@@ -351,6 +594,10 @@ export function createLocalServer(optionsOrStorage = {}) {
         z: player.z,
         yaw: player.yaw,
         pitch: player.pitch,
+        health: player.health,
+        maxHealth: PLAYER.maxHealth,
+        air: player.air,
+        maxAir: PLAYER.maxAirSeconds,
       },
       target: {
         hit: target.hit,
@@ -364,6 +611,13 @@ export function createLocalServer(optionsOrStorage = {}) {
       inventory: inventory.toObject(),
       recipes: getRecipeList(),
       craftMessage,
+      mobs: mobs.map((mob) => ({
+        id: mob.id,
+        x: mob.x,
+        y: mob.y,
+        z: mob.z,
+        health: mob.health,
+      })),
       meshQueue: world.getDirtyChunkCount(),
     };
   }
@@ -385,6 +639,8 @@ export function createLocalServer(optionsOrStorage = {}) {
         z: player.z,
         yaw: player.yaw,
         pitch: player.pitch,
+        health: player.health,
+        air: player.air,
       },
       inventoryObject: inventory.toObject(),
     };

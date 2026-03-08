@@ -8,6 +8,9 @@ Minecraft-подобный прототип, Stage 2+:
 - Authoritative simulation (worker mode + local fallback)
 - Modular inventory and crafting
 - Snapshot interpolation on client
+- Fall damage + health/respawn (authoritative server)
+- Oxygen/drowning + passive regeneration
+- Hostile mobs (authoritative spawn/chase/attack)
 
 ## Запуск
 
@@ -26,6 +29,7 @@ npm run start
 - `Space` - прыжок
 - `Shift` - бег
 - ЛКМ - ломать блок
+- ЛКМ в пустоту рядом с мобом - атака моба
 - ПКМ - ставить блок
 - `1..8` - выбор блока в хотбаре
 - `Z` - крафт: доски из дерева

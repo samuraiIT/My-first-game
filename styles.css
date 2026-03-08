@@ -157,6 +157,191 @@ body {
   margin-bottom: 3px;
 }
 
+.settings-panel {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  width: min(360px, calc(100vw - 24px));
+  border-radius: 10px;
+  border: 1px solid var(--hud-border);
+  background: rgba(7, 10, 16, 0.86);
+  color: var(--text);
+  padding: 10px 12px;
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  z-index: 4;
+}
+
+.settings-panel.hidden {
+  display: none;
+}
+
+.settings-panel h2 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.settings-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.settings-tabs button {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.settings-tabs button.active {
+  border-color: var(--accent);
+  background: rgba(255, 216, 102, 0.18);
+}
+
+.settings-group.hidden {
+  display: none;
+}
+
+.setting-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.setting-actions button {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 5px 6px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.setting-actions button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.setting-actions button.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(255, 216, 102, 0.36);
+  background: rgba(255, 216, 102, 0.16);
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: 116px 1fr 56px;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 0.82rem;
+}
+
+.setting-row input[type="range"] {
+  width: 100%;
+}
+
+.setting-row span {
+  text-align: right;
+  opacity: 0.94;
+}
+
+.setting-checkbox {
+  grid-template-columns: 116px auto;
+}
+
+.setting-checkbox input[type="checkbox"] {
+  justify-self: start;
+}
+
+.settings-footer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.settings-footer button {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.settings-footer .primary {
+  border-color: var(--accent);
+  background: rgba(255, 216, 102, 0.2);
+}
+
+.settings-footer button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.close-confirm {
+  position: absolute;
+  inset: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(5, 7, 12, 0.95);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  z-index: 2;
+}
+
+.close-confirm.hidden {
+  display: none;
+}
+
+.close-confirm-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.close-confirm-text {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  opacity: 0.92;
+}
+
+.close-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.close-confirm-actions button {
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.close-confirm-actions .primary {
+  border-color: var(--accent);
+  background: rgba(255, 216, 102, 0.22);
+}
+
 @media (max-width: 760px) {
   :root {
     --slot-size: 50px;
@@ -178,5 +363,43 @@ body {
   #targetInfo {
     bottom: 92px;
     font-size: 0.84rem;
+  }
+
+  .settings-panel {
+    top: auto;
+    bottom: 96px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+    padding: 8px 10px;
+  }
+
+  .setting-row {
+    grid-template-columns: 104px 1fr 48px;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 0.76rem;
+  }
+
+  .setting-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+
+  .settings-footer {
+    grid-template-columns: 1fr;
+    gap: 5px;
+    margin-top: 8px;
+  }
+
+  .close-confirm {
+    inset: 8px;
+    padding: 8px;
+  }
+
+  .close-confirm-actions {
+    grid-template-columns: 1fr;
+    gap: 5px;
   }
 }

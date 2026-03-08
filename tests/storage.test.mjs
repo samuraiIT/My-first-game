@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { parseInventoryObject, parsePatchObject, parsePlayerState } from "../src/game/storage.js";
+import { parseGameSettings, parseInventoryObject, parsePatchObject, parsePlayerState } from "../src/game/storage.js";
 
 test("parsePatchObject removes invalid entries", () => {
   const raw = JSON.stringify({
@@ -28,7 +28,41 @@ test("parsePlayerState parses valid payload", () => {
   assert.deepEqual(parsePlayerState(valid), { x: 10, y: 20, z: 30, yaw: 1.5, pitch: -0.2 });
 });
 
+test("parsePlayerState keeps optional health", () => {
+  const valid = JSON.stringify({ x: 1, y: 2, z: 3, yaw: 0, pitch: 0, health: 14 });
+  assert.deepEqual(parsePlayerState(valid), { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, health: 14 });
+});
+
+test("parsePlayerState keeps optional air", () => {
+  const valid = JSON.stringify({ x: 1, y: 2, z: 3, yaw: 0, pitch: 0, air: 5.5 });
+  assert.deepEqual(parsePlayerState(valid), { x: 1, y: 2, z: 3, yaw: 0, pitch: 0, air: 5.5 });
+});
+
 test("parseInventoryObject strips invalid item counts", () => {
   const raw = JSON.stringify({ "1": 10, "2": "bad", "3": -2, "4": 2.9 });
   assert.deepEqual(parseInventoryObject(raw), { "1": 10, "4": 2 });
+});
+
+test("parseGameSettings keeps only valid fields", () => {
+  const raw = JSON.stringify({
+    mouseSensitivity: 0.0031,
+    invertY: true,
+    sprintLock: false,
+    exposure: 1.4,
+    fogNear: 22,
+    fogFar: 160,
+    vignetteStrength: 0.7,
+    bad: "value",
+    nested: { nope: true },
+  });
+
+  assert.deepEqual(parseGameSettings(raw), {
+    mouseSensitivity: 0.0031,
+    invertY: true,
+    sprintLock: false,
+    exposure: 1.4,
+    fogNear: 22,
+    fogFar: 160,
+    vignetteStrength: 0.7,
+  });
 });

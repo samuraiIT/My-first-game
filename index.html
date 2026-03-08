@@ -14,7 +14,10 @@
         <div id="topBar">
           <p id="statusText">Нажми на экран для захвата мыши</p>
           <p id="hintText">
-            WASD: ходьба | Space: прыжок | Shift: бег | ЛКМ: ломать | ПКМ: ставить | 1-8: блок | Z/X/C: крафт
+            WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I:
+            invert Y | [ / ]:
+            mouse sens |
+            ЛКМ: ломать | ПКМ: ставить | 1-8: блок | Z/X/C: крафт
           </p>
           <p id="inventoryText">Инвентарь: ...</p>
           <p id="craftText">Крафт: Z доски, X камень, C песок</p>
@@ -25,6 +28,75 @@
         <div id="targetInfo">Блок: ---</div>
 
         <div id="hotbar" aria-label="Панель блоков"></div>
+      </section>
+
+      <section id="settingsPanel" class="settings-panel hidden" aria-label="Настройки игры">
+        <h2>Настройки</h2>
+        <div class="settings-tabs">
+          <button id="tabControlsBtn" type="button" class="active">Controls</button>
+          <button id="tabGraphicsBtn" type="button">Graphics</button>
+        </div>
+
+        <div id="controlsGroup" class="settings-group">
+          <div class="setting-row">
+            <label for="mouseSensitivity">Mouse sensitivity</label>
+            <input id="mouseSensitivity" type="range" min="0.0008" max="0.0060" step="0.0001" />
+            <span id="mouseSensitivityValue"></span>
+          </div>
+          <div class="setting-row setting-checkbox">
+            <label for="invertY">Invert Y</label>
+            <input id="invertY" type="checkbox" />
+          </div>
+          <div class="setting-row setting-checkbox">
+            <label for="sprintLock">Sprint lock</label>
+            <input id="sprintLock" type="checkbox" />
+          </div>
+        </div>
+
+        <div id="graphicsGroup" class="settings-group hidden">
+          <div class="setting-actions">
+            <button id="presetLowBtn" type="button">Low</button>
+            <button id="presetMediumBtn" type="button">Medium</button>
+            <button id="presetHighBtn" type="button">High</button>
+            <button id="resetSettingsBtn" type="button">Reset</button>
+          </div>
+          <div class="setting-row">
+            <label for="exposure">Exposure</label>
+            <input id="exposure" type="range" min="0.8" max="1.8" step="0.01" />
+            <span id="exposureValue"></span>
+          </div>
+          <div class="setting-row">
+            <label for="fogNear">Fog near</label>
+            <input id="fogNear" type="range" min="8" max="70" step="1" />
+            <span id="fogNearValue"></span>
+          </div>
+          <div class="setting-row">
+            <label for="fogFar">Fog far</label>
+            <input id="fogFar" type="range" min="70" max="220" step="1" />
+            <span id="fogFarValue"></span>
+          </div>
+          <div class="setting-row">
+            <label for="vignetteStrength">Vignette</label>
+            <input id="vignetteStrength" type="range" min="0" max="1" step="0.01" />
+            <span id="vignetteStrengthValue"></span>
+          </div>
+        </div>
+
+        <div class="settings-footer">
+          <button id="cancelSettingsBtn" type="button">Cancel</button>
+          <button id="applySettingsBtn" type="button" class="primary">Apply</button>
+          <button id="saveResumeBtn" type="button" class="primary">Save & Resume</button>
+        </div>
+
+        <div id="closeConfirmDialog" class="close-confirm hidden" role="dialog" aria-modal="true">
+          <p class="close-confirm-title">Unsaved changes</p>
+          <p class="close-confirm-text">Применить изменения или отменить?</p>
+          <div class="close-confirm-actions">
+            <button id="closeConfirmDiscardBtn" type="button">Discard</button>
+            <button id="closeConfirmContinueBtn" type="button">Continue Editing</button>
+            <button id="closeConfirmApplyBtn" type="button" class="primary">Apply</button>
+          </div>
+        </div>
       </section>
     </main>
 

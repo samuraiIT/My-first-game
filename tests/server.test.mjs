@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { BLOCK } from "../src/game/constants.js";
+import { BLOCK, PLAYER, WORLD } from "../src/game/constants.js";
 import { createLocalServer } from "../src/server/simulation.js";
 
 function createMemoryStorage() {
@@ -16,9 +16,18 @@ function createMemoryStorage() {
   };
 }
 
+function createTestServer(options = {}) {
+  const storage = options.storage ?? createMemoryStorage();
+  const mobConfig = { maxCount: 0, ...(options.mobConfig ?? {}) };
+  return createLocalServer({
+    ...options,
+    storage,
+    mobConfig,
+  });
+}
+
 test("server tick produces snapshots and updates meshes queue", () => {
-  const storage = createMemoryStorage();
-  const server = createLocalServer(storage);
+  const server = createTestServer();
 
   server.setInput({ forward: true });
   server.tick(0.016);
@@ -30,8 +39,7 @@ test("server tick produces snapshots and updates meshes queue", () => {
 });
 
 test("server crafting modifies authoritative inventory", () => {
-  const storage = createMemoryStorage();
-  const server = createLocalServer(storage);
+  const server = createTestServer();
 
   const before = server.getSnapshot().inventory[BLOCK.PLANK] ?? 0;
   server.craft("planks_from_wood");
@@ -42,11 +50,145 @@ test("server crafting modifies authoritative inventory", () => {
 
 test("server persistence writes player/world/inventory", () => {
   const storage = createMemoryStorage();
-  const server = createLocalServer(storage);
+  const server = createTestServer({ storage });
 
   server.flushPersistence();
 
   assert.equal(storage.getItem("voxelcraft_player_v2") !== null, true);
   assert.equal(storage.getItem("voxelcraft_patches_v2") !== null, true);
   assert.equal(storage.getItem("voxelcraft_inventory_v2") !== null, true);
+
+  const playerDump = JSON.parse(storage.getItem("voxelcraft_player_v2"));
+  assert.equal(Number.isFinite(playerDump.air), true);
+});
+
+test("server applies fall damage and respawns on lethal impact", () => {
+  const storage = createMemoryStorage();
+  const server = createTestServer({
+    storage,
+    initialPlayerState: {
+      x: WORLD.sizeX / 2,
+      y: WORLD.sizeY - PLAYER.height - 1,
+      z: WORLD.sizeZ / 2,
+      yaw: 0,
+      pitch: 0,
+      health: 4,
+    },
+  });
+
+  let minHealth = PLAYER.maxHealth;
+  for (let i = 0; i < 600; i += 1) {
+    server.tick(0.016);
+    minHealth = Math.min(minHealth, server.getSnapshot().player.health);
+  }
+
+  const after = server.getSnapshot().player.health;
+
+  assert.equal(minHealth < PLAYER.maxHealth, true);
+  assert.equal(after, PLAYER.maxHealth);
+});
+
+test("server applies drowning damage and regenerates after surfacing", () => {
+  const storage = createMemoryStorage();
+  const centerX = 8;
+  const centerY = 10;
+  const centerZ = 8;
+  const server = createTestServer({
+    storage,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+  });
+
+  for (let z = centerZ - 1; z <= centerZ + 1; z += 1) {
+    for (let x = centerX - 1; x <= centerX + 1; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      server.world.setBlock(x, centerY, z, BLOCK.WATER, false);
+      server.world.setBlock(x, centerY + 1, z, BLOCK.WATER, false);
+      server.world.setBlock(x, centerY + 2, z, BLOCK.WATER, false);
+      server.world.setBlock(x, centerY + 3, z, BLOCK.AIR, false);
+    }
+  }
+
+  let damagedHealth = PLAYER.maxHealth;
+  for (let i = 0; i < 200; i += 1) {
+    server.tick(0.1);
+    const health = server.getSnapshot().player.health;
+    damagedHealth = Math.min(damagedHealth, health);
+    if (health < PLAYER.maxHealth) break;
+  }
+
+  assert.equal(damagedHealth < PLAYER.maxHealth, true);
+
+  const underwaterSnapshot = server.getSnapshot();
+  const hx = Math.floor(underwaterSnapshot.player.x);
+  const hy = Math.floor(underwaterSnapshot.player.y + PLAYER.eyeHeight);
+  const hz = Math.floor(underwaterSnapshot.player.z);
+  server.world.setBlock(hx, hy, hz, BLOCK.AIR, false);
+  server.world.setBlock(hx, hy + 1, hz, BLOCK.AIR, false);
+
+  const beforeRegen = server.getSnapshot().player.health;
+  for (let i = 0; i < 140; i += 1) {
+    server.tick(0.1);
+  }
+
+  const afterRegenSnapshot = server.getSnapshot().player;
+  assert.equal(afterRegenSnapshot.health > beforeRegen, true);
+  assert.equal(afterRegenSnapshot.health <= PLAYER.maxHealth, true);
+  assert.equal(afterRegenSnapshot.air > 0, true);
+});
+
+test("server spawns hostile mobs and applies contact damage", () => {
+  const storage = createMemoryStorage();
+  const centerX = 24;
+  const centerY = 12;
+  const centerZ = 24;
+  const server = createTestServer({
+    storage,
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: {
+      maxCount: 2,
+      speed: 1.2,
+      aggroRadius: 12,
+      attackRadius: 1.8,
+      attackDamage: 2,
+      attackCooldown: 0.15,
+      spawnRadiusMin: 1.2,
+      spawnRadiusMax: 1.8,
+      spawnInterval: 0.05,
+      maxHealth: 8,
+    },
+  });
+
+  for (let z = centerZ - 4; z <= centerZ + 4; z += 1) {
+    for (let x = centerX - 4; x <= centerX + 4; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  let sawMob = false;
+  let minHealth = PLAYER.maxHealth;
+  for (let i = 0; i < 240; i += 1) {
+    server.tick(0.05);
+    const snapshot = server.getSnapshot();
+    sawMob = sawMob || snapshot.mobs.length > 0;
+    minHealth = Math.min(minHealth, snapshot.player.health);
+    if (sawMob && minHealth < PLAYER.maxHealth) break;
+  }
+
+  assert.equal(sawMob, true);
+  assert.equal(minHealth < PLAYER.maxHealth, true);
 });

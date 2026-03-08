@@ -6,19 +6,42 @@ attribute vec3 a_color;
 uniform mat4 u_projection;
 uniform mat4 u_view;
 varying vec3 v_color;
+varying vec3 v_worldPos;
 
 void main() {
   gl_Position = u_projection * u_view * vec4(a_position, 1.0);
   v_color = a_color;
+  v_worldPos = a_position;
 }
 `;
 
 const FRAGMENT_SHADER = `
 precision mediump float;
 varying vec3 v_color;
+varying vec3 v_worldPos;
+uniform vec3 u_cameraPos;
+uniform vec3 u_fogColor;
+uniform vec2 u_fogRange;
+uniform float u_exposure;
+uniform vec2 u_resolution;
+uniform float u_vignetteStrength;
 
 void main() {
-  gl_FragColor = vec4(v_color, 1.0);
+  vec3 color = v_color;
+
+  float dist = distance(v_worldPos, u_cameraPos);
+  float fog = clamp((dist - u_fogRange.x) / (u_fogRange.y - u_fogRange.x), 0.0, 1.0);
+  color = mix(color, u_fogColor, fog);
+
+  color = vec3(1.0) - exp(-color * u_exposure);
+  color = pow(color, vec3(1.0 / 2.2));
+
+  vec2 uv = gl_FragCoord.xy / u_resolution;
+  float vignette = uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
+  vignette = clamp(pow(vignette * 22.0, 0.25), 0.78, 1.0);
+  color *= mix(1.0, vignette, u_vignetteStrength);
+
+  gl_FragColor = vec4(color, 1.0);
 }
 `;
 
@@ -145,6 +168,12 @@ export function createWebGLRenderer(canvas) {
   const aColor = gl.getAttribLocation(program, "a_color");
   const uProjection = gl.getUniformLocation(program, "u_projection");
   const uView = gl.getUniformLocation(program, "u_view");
+  const uCameraPos = gl.getUniformLocation(program, "u_cameraPos");
+  const uFogColor = gl.getUniformLocation(program, "u_fogColor");
+  const uFogRange = gl.getUniformLocation(program, "u_fogRange");
+  const uExposure = gl.getUniformLocation(program, "u_exposure");
+  const uResolution = gl.getUniformLocation(program, "u_resolution");
+  const uVignetteStrength = gl.getUniformLocation(program, "u_vignetteStrength");
 
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
@@ -152,6 +181,12 @@ export function createWebGLRenderer(canvas) {
   const buffers = new Map();
   let projection = perspectiveMatrix(RENDER.fovDeg, 1, RENDER.near, RENDER.far);
   let worldMeta = null;
+  const postFx = {
+    fogNear: 18,
+    fogFar: 130,
+    exposure: 1.32,
+    vignetteStrength: 1,
+  };
 
   function chunkCoordsFromId(chunkId) {
     const { chunkCountX, chunkCountZ } = worldMeta;
@@ -165,6 +200,21 @@ export function createWebGLRenderer(canvas) {
 
   function setWorldMeta(meta) {
     worldMeta = meta;
+  }
+
+  function setPostFxOptions(options = {}) {
+    if (Number.isFinite(options.fogNear)) {
+      postFx.fogNear = Math.max(0, options.fogNear);
+    }
+    if (Number.isFinite(options.fogFar)) {
+      postFx.fogFar = Math.max(postFx.fogNear + 1, options.fogFar);
+    }
+    if (Number.isFinite(options.exposure)) {
+      postFx.exposure = Math.max(0.1, options.exposure);
+    }
+    if (Number.isFinite(options.vignetteStrength)) {
+      postFx.vignetteStrength = Math.min(1, Math.max(0, options.vignetteStrength));
+    }
   }
 
   function applyMeshUpdates(meshUpdates) {
@@ -207,6 +257,12 @@ export function createWebGLRenderer(canvas) {
 
     gl.useProgram(program);
     gl.uniformMatrix4fv(uProjection, false, projection);
+    gl.uniform3f(uCameraPos, camera.x, camera.y, camera.z);
+    gl.uniform3f(uFogColor, sky[0], sky[1], sky[2]);
+    gl.uniform2f(uFogRange, postFx.fogNear, postFx.fogFar);
+    gl.uniform1f(uExposure, postFx.exposure);
+    gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform1f(uVignetteStrength, postFx.vignetteStrength);
 
     const view = viewMatrixFromCamera(camera.x, camera.y, camera.z, camera.yaw, camera.pitch);
     gl.uniformMatrix4fv(uView, false, view);
@@ -240,5 +296,6 @@ export function createWebGLRenderer(canvas) {
     applyMeshUpdates,
     resize,
     render,
+    setPostFxOptions,
   };
 }
