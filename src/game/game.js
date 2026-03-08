@@ -23,6 +23,13 @@ function lerpAngle(a, b, t) {
   return normalizeAngle(a + delta * t);
 }
 
+function biomeLabel(biome) {
+  if (biome === "desert") return "пустыня";
+  if (biome === "taiga") return "тайга";
+  if (biome === "savanna") return "саванна";
+  return "равнины";
+}
+
 const SETTINGS_BOUNDS = {
   mouseSensitivity: [0.0008, 0.006],
   exposure: [0.8, 1.8],
@@ -312,7 +319,7 @@ export function createGame(doc = document, win = window) {
     const sens = mouseSensitivity.toFixed(4);
     hintText.textContent =
       "WASD: ходьба | Space: прыжок | Shift: бег | O/Esc: настройки (Apply/Cancel) | CapsLock: sprint-lock | I: invert Y | M: radar | [ / ]: mouse sens | " +
-      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: блок | Z/X/C: крафт " +
+      "ЛКМ: ломать/бить моба | ПКМ: ставить | Ночью осада сильнее, строители ставят рампы | 1-8: блок | Z/X/C/V/B/N: крафт " +
       `| sens:${sens} | invert:${invertY ? "on" : "off"} | lock:${sprintLock ? "on" : "off"}`;
   }
 
@@ -545,7 +552,8 @@ export function createGame(doc = document, win = window) {
     if (locationText) {
       if (nearestLocation) {
         const dist = Math.round(nearestLocation.dist);
-        locationText.textContent = `Локация: ${nearestLocation.name} (${nearestLocation.type}) ~${dist}м`;
+        const biome = biomeLabel(nearestLocation.biome);
+        locationText.textContent = `Локация: ${nearestLocation.name} (${nearestLocation.type}, ${biome}) ~${dist}м`;
       } else {
         locationText.textContent = "Локация: ---";
       }
@@ -796,6 +804,15 @@ export function createGame(doc = document, win = window) {
     }
     if (code === "KeyC") {
       connection.craft("sand_from_stone");
+    }
+    if (code === "KeyV") {
+      connection.craft("glass_from_sand");
+    }
+    if (code === "KeyB") {
+      connection.craft("torch_from_wood");
+    }
+    if (code === "KeyN") {
+      connection.craft("sandstone_from_sand");
     }
   }
 

@@ -10,6 +10,10 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
+function clamp(v, min, max) {
+  return v < min ? min : v > max ? max : v;
+}
+
 function smoothstep(t) {
   return t * t * (3 - 2 * t);
 }
@@ -72,6 +76,13 @@ function shouldEmitFace(block, neighbor) {
   return false;
 }
 
+const BIOME = {
+  PLAINS: "plains",
+  DESERT: "desert",
+  TAIGA: "taiga",
+  SAVANNA: "savanna",
+};
+
 export function createWorldState(configOverrides = {}) {
   const config = { ...WORLD, ...configOverrides };
 
@@ -92,6 +103,7 @@ export function createWorldState(configOverrides = {}) {
   const changedMeshChunks = new Set();
   const patches = new Map();
   const locations = [];
+  const biomeSummary = {};
 
   for (let i = 0; i < totalChunks; i += 1) {
     chunks[i] = new Uint8Array(chunkVolume);
@@ -205,10 +217,54 @@ export function createWorldState(configOverrides = {}) {
     return Math.floor(9 + blended * 19);
   }
 
+  function biomeAt(x, z) {
+    const heatRaw = fbm2D(x + 1680, z - 960, config.seed + 401);
+    const moistureRaw = fbm2D(x - 1260, z + 590, config.seed + 509);
+    const roughRaw = fbm2D(x + 3020, z - 2780, config.seed + 611);
+    const heat = clamp((heatRaw - 0.1) / 0.32, 0, 1);
+    const moisture = clamp((moistureRaw - 0.1) / 0.32, 0, 1);
+    const rough = clamp((roughRaw - 0.1) / 0.32, 0, 1);
+
+    if (heat > 0.66 && moisture < 0.43) return BIOME.DESERT;
+    if (heat < 0.34 && moisture > 0.42) return BIOME.TAIGA;
+    if (heat > 0.56 && moisture < 0.62 && rough > 0.36) return BIOME.SAVANNA;
+    return BIOME.PLAINS;
+  }
+
+  function topBlockForBiome(biome, y) {
+    if (biome === BIOME.DESERT) return BLOCK.SAND;
+    if (biome === BIOME.TAIGA && y > config.waterLevel + 1) return BLOCK.SNOW;
+    if (biome === BIOME.SAVANNA) return BLOCK.DRY_GRASS;
+    return BLOCK.GRASS;
+  }
+
+  function fillerBlockForBiome(biome, depth) {
+    if (biome === BIOME.DESERT) {
+      if (depth <= 4) return BLOCK.SAND;
+      if (depth <= 8) return BLOCK.SANDSTONE;
+      return BLOCK.STONE;
+    }
+    if (biome === BIOME.SAVANNA) {
+      if (depth <= 2) return BLOCK.DRY_GRASS;
+      if (depth <= 4) return BLOCK.DIRT;
+      return BLOCK.STONE;
+    }
+    if (depth <= 3) return BLOCK.DIRT;
+    return BLOCK.STONE;
+  }
+
   function topGroundYAt(x, z) {
     for (let y = config.sizeY - 2; y >= 1; y -= 1) {
       const block = getBlock(x, y, z);
-      if (block === BLOCK.AIR || block === BLOCK.WATER || block === BLOCK.LEAVES || block === BLOCK.WOOD) continue;
+      if (
+        block === BLOCK.AIR ||
+        block === BLOCK.WATER ||
+        block === BLOCK.LEAVES ||
+        block === BLOCK.WOOD ||
+        block === BLOCK.CACTUS
+      ) {
+        continue;
+      }
       return y;
     }
     return null;
@@ -257,11 +313,12 @@ export function createWorldState(configOverrides = {}) {
     return true;
   }
 
-  function registerLocation(type, name, x, y, z, radius) {
+  function registerLocation(type, name, x, y, z, radius, biome = BIOME.PLAINS) {
     locations.push({
       id: `${type}_${locations.length + 1}`,
       type,
       name,
+      biome,
       x: x + 0.5,
       y: y + 0.5,
       z: z + 0.5,
@@ -276,7 +333,62 @@ export function createWorldState(configOverrides = {}) {
     }
   }
 
+  function paletteForBiome(biome) {
+    if (biome === BIOME.DESERT) {
+      return {
+        wall: BLOCK.SANDSTONE,
+        floor: BLOCK.SANDSTONE,
+        roof: BLOCK.BRICK,
+        corner: BLOCK.WOOD,
+        houseWall: BLOCK.SANDSTONE,
+        path: BLOCK.SAND,
+        post: BLOCK.WOOD,
+        outpostRoof: BLOCK.PLANK,
+      };
+    }
+    if (biome === BIOME.TAIGA) {
+      return {
+        wall: BLOCK.COBBLE,
+        floor: BLOCK.COBBLE,
+        roof: BLOCK.SNOW,
+        corner: BLOCK.WOOD,
+        houseWall: BLOCK.PLANK,
+        path: BLOCK.COBBLE,
+        post: BLOCK.WOOD,
+        outpostRoof: BLOCK.SNOW,
+      };
+    }
+    if (biome === BIOME.SAVANNA) {
+      return {
+        wall: BLOCK.STONE,
+        floor: BLOCK.COBBLE,
+        roof: BLOCK.PLANK,
+        corner: BLOCK.WOOD,
+        houseWall: BLOCK.PLANK,
+        path: BLOCK.DIRT,
+        post: BLOCK.WOOD,
+        outpostRoof: BLOCK.LEAVES,
+      };
+    }
+    return {
+      wall: BLOCK.STONE,
+      floor: BLOCK.STONE,
+      roof: BLOCK.BRICK,
+      corner: BLOCK.WOOD,
+      houseWall: BLOCK.PLANK,
+      path: BLOCK.COBBLE,
+      post: BLOCK.WOOD,
+      outpostRoof: BLOCK.LEAVES,
+    };
+  }
+
   function placeCastleAt(cx, baseY, cz, name) {
+    const biome = biomeAt(cx, cz);
+    const palette = paletteForBiome(biome);
+    const wallBlock = palette.wall;
+    const floorBlock = palette.floor;
+    const roofBlock = palette.roof;
+    const pathBlock = palette.path;
     const wallR = 6;
     const towerR = 1;
     const wallTop = baseY + 4;
@@ -290,7 +402,7 @@ export function createWorldState(configOverrides = {}) {
         const groundY = topGroundYAt(x, z) ?? baseY - 2;
         const fillTo = Math.max(baseY - 1, groundY);
         for (let y = groundY; y <= fillTo; y += 1) {
-          setBlock(x, y, z, BLOCK.STONE, false);
+          setBlock(x, y, z, floorBlock, false);
         }
 
         carveAirColumn(x, z, baseY, Math.min(config.sizeY - 2, towerTop + 2));
@@ -299,7 +411,7 @@ export function createWorldState(configOverrides = {}) {
 
     for (let z = cz - wallR + 1; z <= cz + wallR - 1; z += 1) {
       for (let x = cx - wallR + 1; x <= cx + wallR - 1; x += 1) {
-        setBlock(x, baseY, z, BLOCK.STONE, false);
+        setBlock(x, baseY, z, floorBlock, false);
       }
     }
 
@@ -311,7 +423,7 @@ export function createWorldState(configOverrides = {}) {
         const gate = z === cz + wallR && Math.abs(x - cx) <= 1;
         for (let y = baseY + 1; y <= wallTop; y += 1) {
           if (gate && y <= baseY + 3) continue;
-          setBlock(x, y, z, BLOCK.STONE, false);
+          setBlock(x, y, z, wallBlock, false);
         }
       }
     }
@@ -321,7 +433,7 @@ export function createWorldState(configOverrides = {}) {
         const edge = x === cx - wallR || x === cx + wallR || z === cz - wallR || z === cz + wallR;
         if (!edge) continue;
         if (((x + z) & 1) === 0) {
-          setBlock(x, wallTop + 1, z, BLOCK.STONE, false);
+          setBlock(x, wallTop + 1, z, roofBlock, false);
         }
       }
     }
@@ -338,13 +450,13 @@ export function createWorldState(configOverrides = {}) {
           for (let y = baseY + 1; y <= towerTop; y += 1) {
             const isShell = x === tx - towerR || x === tx + towerR || z === tz - towerR || z === tz + towerR;
             if (isShell) {
-              setBlock(x, y, z, BLOCK.STONE, false);
+              setBlock(x, y, z, wallBlock, false);
             } else {
               setBlock(x, y, z, BLOCK.AIR, false);
             }
           }
           if (((x + z) & 1) === 0) {
-            setBlock(x, towerTop + 1, z, BLOCK.STONE, false);
+            setBlock(x, towerTop + 1, z, roofBlock, false);
           }
         }
       }
@@ -357,13 +469,13 @@ export function createWorldState(configOverrides = {}) {
         const edge = x === cx - keepR || x === cx + keepR || z === cz - keepR || z === cz + keepR;
         for (let y = baseY + 1; y <= keepTop; y += 1) {
           if (edge) {
-            setBlock(x, y, z, BLOCK.STONE, false);
+            setBlock(x, y, z, wallBlock, false);
           } else {
             setBlock(x, y, z, BLOCK.AIR, false);
           }
         }
         if (((x + z) & 1) === 0) {
-          setBlock(x, keepTop + 1, z, BLOCK.PLANK, false);
+          setBlock(x, keepTop + 1, z, roofBlock, false);
         }
       }
     }
@@ -374,15 +486,17 @@ export function createWorldState(configOverrides = {}) {
 
     for (let z = cz + wallR; z <= cz + wallR + 3; z += 1) {
       for (let x = cx - 1; x <= cx + 1; x += 1) {
-        setBlock(x, baseY, z, BLOCK.PLANK, false);
+        setBlock(x, baseY, z, pathBlock, false);
       }
     }
 
-    registerLocation("castle", name, cx, baseY + 1, cz, wallR + 4);
+    registerLocation("castle", name, cx, baseY + 1, cz, wallR + 4, biome);
     return true;
   }
 
   function placeOutpostAt(cx, baseY, cz, name) {
+    const biome = biomeAt(cx, cz);
+    const palette = paletteForBiome(biome);
     const r = 3;
     if (!inBounds(cx - r - 1, 2, cz - r - 1)) return false;
     if (!inBounds(cx + r + 1, config.sizeY - 2, cz + r + 1)) return false;
@@ -399,7 +513,7 @@ export function createWorldState(configOverrides = {}) {
 
     for (let z = cz - r; z <= cz + r; z += 1) {
       for (let x = cx - r; x <= cx + r; x += 1) {
-        setBlock(x, baseY, z, BLOCK.PLANK, false);
+        setBlock(x, baseY, z, palette.floor, false);
       }
     }
 
@@ -410,31 +524,31 @@ export function createWorldState(configOverrides = {}) {
       [cx + r, cz + r],
     ]) {
       for (let y = baseY + 1; y <= baseY + 4; y += 1) {
-        setBlock(px, y, pz, BLOCK.WOOD, false);
+        setBlock(px, y, pz, palette.post, false);
       }
     }
 
     for (let z = cz - r; z <= cz + r; z += 1) {
       for (let x = cx - r; x <= cx + r; x += 1) {
-        setBlock(x, baseY + 5, z, BLOCK.LEAVES, false);
+        setBlock(x, baseY + 5, z, palette.outpostRoof, false);
       }
     }
 
-    registerLocation("outpost", name, cx, baseY + 1, cz, r + 3);
+    registerLocation("outpost", name, cx, baseY + 1, cz, r + 3, biome);
     return true;
   }
 
-  function placeTorchPost(x, baseY, z, postHeight = 2) {
+  function placeTorchPost(x, baseY, z, postHeight = 2, postBlock = BLOCK.WOOD) {
     if (!inBounds(x, baseY, z)) return false;
     const topY = Math.min(config.sizeY - 3, baseY + Math.max(1, postHeight));
     for (let y = baseY; y <= topY; y += 1) {
-      setBlock(x, y, z, BLOCK.WOOD, false);
+      setBlock(x, y, z, postBlock, false);
     }
     setBlock(x, topY + 1, z, BLOCK.TORCH, false);
     return true;
   }
 
-  function placeHouseAt(cx, baseY, cz, halfW, halfD, height) {
+  function placeHouseAt(cx, baseY, cz, halfW, halfD, height, palette) {
     if (!inBounds(cx - halfW - 2, 2, cz - halfD - 2)) return false;
     if (!inBounds(cx + halfW + 2, config.sizeY - 2, cz + halfD + 2)) return false;
 
@@ -451,7 +565,7 @@ export function createWorldState(configOverrides = {}) {
 
     for (let z = cz - halfD; z <= cz + halfD; z += 1) {
       for (let x = cx - halfW; x <= cx + halfW; x += 1) {
-        setBlock(x, baseY, z, BLOCK.COBBLE, false);
+        setBlock(x, baseY, z, palette.floor, false);
       }
     }
 
@@ -468,7 +582,7 @@ export function createWorldState(configOverrides = {}) {
           }
 
           const corner = (x === cx - halfW || x === cx + halfW) && (z === cz - halfD || z === cz + halfD);
-          setBlock(x, y, z, corner ? BLOCK.WOOD : BLOCK.PLANK, false);
+          setBlock(x, y, z, corner ? palette.corner : palette.houseWall, false);
         }
       }
     }
@@ -499,26 +613,28 @@ export function createWorldState(configOverrides = {}) {
         for (let x = cx - rx; x <= cx + rx; x += 1) {
           const edge = x === cx - rx || x === cx + rx || z === cz - rz || z === cz + rz;
           if (!edge) continue;
-          setBlock(x, y, z, BLOCK.BRICK, false);
+          setBlock(x, y, z, palette.roof, false);
         }
       }
     }
 
     for (let y = baseY + 1; y <= baseY + 3; y += 1) {
-      setBlock(cx - halfW, y, cz - halfD, BLOCK.WOOD, false);
-      setBlock(cx + halfW, y, cz - halfD, BLOCK.WOOD, false);
-      setBlock(cx - halfW, y, cz + halfD, BLOCK.WOOD, false);
-      setBlock(cx + halfW, y, cz + halfD, BLOCK.WOOD, false);
+      setBlock(cx - halfW, y, cz - halfD, palette.corner, false);
+      setBlock(cx + halfW, y, cz - halfD, palette.corner, false);
+      setBlock(cx - halfW, y, cz + halfD, palette.corner, false);
+      setBlock(cx + halfW, y, cz + halfD, palette.corner, false);
     }
 
-    setBlock(cx, baseY, doorZ + 1, BLOCK.COBBLE, false);
-    setBlock(cx, baseY, doorZ + 2, BLOCK.COBBLE, false);
-    placeTorchPost(cx - 1, baseY + 1, doorZ + 1, 1);
-    placeTorchPost(cx + 1, baseY + 1, doorZ + 1, 1);
+    setBlock(cx, baseY, doorZ + 1, palette.path, false);
+    setBlock(cx, baseY, doorZ + 2, palette.path, false);
+    placeTorchPost(cx - 1, baseY + 1, doorZ + 1, 1, palette.post);
+    placeTorchPost(cx + 1, baseY + 1, doorZ + 1, 1, palette.post);
     return true;
   }
 
   function placeVillageAt(cx, baseY, cz, name) {
+    const biome = biomeAt(cx, cz);
+    const palette = paletteForBiome(biome);
     const radius = 10;
     if (!inBounds(cx - radius - 2, 2, cz - radius - 2)) return false;
     if (!inBounds(cx + radius + 2, config.sizeY - 2, cz + radius + 2)) return false;
@@ -534,7 +650,7 @@ export function createWorldState(configOverrides = {}) {
 
         carveAirColumn(x, z, baseY, baseY + 7);
         if ((Math.abs(x - cx) <= 1 && dist < radius - 1) || (Math.abs(z - cz) <= 1 && dist < radius - 1)) {
-          setBlock(x, baseY, z, BLOCK.COBBLE, false);
+          setBlock(x, baseY, z, palette.path, false);
         }
       }
     }
@@ -547,7 +663,7 @@ export function createWorldState(configOverrides = {}) {
 
     let builtHouses = 0;
     for (const [ox, oz, hw, hd, h] of housePlans) {
-      if (placeHouseAt(cx + ox, baseY + 1, cz + oz, hw, hd, h)) {
+      if (placeHouseAt(cx + ox, baseY + 1, cz + oz, hw, hd, h, palette)) {
         builtHouses += 1;
       }
     }
@@ -558,20 +674,20 @@ export function createWorldState(configOverrides = {}) {
       [cx - 1, cz + 6],
       [cx + 1, cz - 6],
     ]) {
-      placeTorchPost(lx, baseY + 1, lz, 2);
+      placeTorchPost(lx, baseY + 1, lz, 2, palette.post);
     }
 
     for (let z = cz + 6; z <= cz + 8; z += 1) {
       for (let x = cx - 5; x <= cx - 2; x += 1) {
         setBlock(x, baseY, z, BLOCK.DIRT, false);
         if (((x + z) & 1) === 0) {
-          setBlock(x, baseY + 1, z, BLOCK.LEAVES, false);
+          setBlock(x, baseY + 1, z, biome === BIOME.DESERT ? BLOCK.DRY_GRASS : BLOCK.LEAVES, false);
         }
       }
     }
 
     if (builtHouses < 2) return false;
-    registerLocation("village", name, cx, baseY + 1, cz, radius + 2);
+    registerLocation("village", name, cx, baseY + 1, cz, radius + 2, biome);
     return true;
   }
 
@@ -735,20 +851,23 @@ export function createWorldState(configOverrides = {}) {
     patches.clear();
     dirtyChunks.clear();
     chunkMeshes.clear();
+    for (const key of Object.keys(biomeSummary)) {
+      delete biomeSummary[key];
+    }
 
     for (let x = 0; x < config.sizeX; x += 1) {
       for (let z = 0; z < config.sizeZ; z += 1) {
         const h = terrainHeightAt(x, z);
+        const biome = biomeAt(x, z);
+        biomeSummary[biome] = (biomeSummary[biome] ?? 0) + 1;
 
         for (let y = 0; y < config.sizeY; y += 1) {
           let b = BLOCK.AIR;
           if (y <= h) {
             if (y === h) {
-              b = h <= config.waterLevel + 1 ? BLOCK.SAND : BLOCK.GRASS;
-            } else if (y > h - 3) {
-              b = BLOCK.DIRT;
+              b = h <= config.waterLevel + 1 ? BLOCK.SAND : topBlockForBiome(biome, h);
             } else {
-              b = BLOCK.STONE;
+              b = fillerBlockForBiome(biome, h - y);
             }
           } else if (y <= config.waterLevel) {
             b = BLOCK.WATER;
@@ -757,36 +876,92 @@ export function createWorldState(configOverrides = {}) {
           setBlock(x, y, z, b, false);
         }
 
-        const treeChance = fbm2D(x - 200, z + 120, config.seed + 101);
-        const canPlaceTree =
-          h > config.waterLevel + 1 &&
-          treeChance > 0.77 &&
-          x > 3 &&
-          z > 3 &&
-          x < config.sizeX - 4 &&
-          z < config.sizeZ - 4;
+        const isInterior = x > 3 && z > 3 && x < config.sizeX - 4 && z < config.sizeZ - 4;
+        if (h > config.waterLevel + 1 && isInterior) {
+          const floraChance = fbm2D(x - 200, z + 120, config.seed + 101);
 
-        if (canPlaceTree) {
-          const trunkHeight = 4 + Math.floor(hash2D(x, z, config.seed + 55) * 3);
-          for (let i = 1; i <= trunkHeight; i += 1) {
-            if (h + i < config.sizeY) setBlock(x, h + i, z, BLOCK.WOOD, false);
+          if (biome === BIOME.DESERT) {
+            if (floraChance > 0.81) {
+              const cactusHeight = 2 + Math.floor(hash2D(x, z, config.seed + 77) * 3);
+              for (let i = 1; i <= cactusHeight; i += 1) {
+                if (h + i < config.sizeY) setBlock(x, h + i, z, BLOCK.CACTUS, false);
+              }
+            }
+            continue;
           }
 
-          const topY = h + trunkHeight;
-          for (let lx = -2; lx <= 2; lx += 1) {
-            for (let lz = -2; lz <= 2; lz += 1) {
-              for (let ly = -2; ly <= 2; ly += 1) {
-                const dist = Math.abs(lx) + Math.abs(lz) + Math.max(0, ly - 1);
+          if (biome === BIOME.TAIGA && floraChance > 0.71) {
+            const trunkHeight = 5 + Math.floor(hash2D(x, z, config.seed + 55) * 4);
+            for (let i = 1; i <= trunkHeight; i += 1) {
+              if (h + i < config.sizeY) setBlock(x, h + i, z, BLOCK.WOOD, false);
+            }
+
+            const topY = h + trunkHeight;
+            for (let ly = -4; ly <= 1; ly += 1) {
+              const radius = Math.max(1, Math.floor((3 - Math.abs(ly)) * 0.85));
+              for (let lx = -radius; lx <= radius; lx += 1) {
+                for (let lz = -radius; lz <= radius; lz += 1) {
+                  if (Math.abs(lx) + Math.abs(lz) > radius + 1) continue;
+                  const tx = x + lx;
+                  const ty = topY + ly;
+                  const tz = z + lz;
+                  if (!inBounds(tx, ty, tz)) continue;
+                  const current = getBlock(tx, ty, tz);
+                  if (current === BLOCK.AIR || current === BLOCK.WATER) {
+                    setBlock(tx, ty, tz, BLOCK.LEAVES, false);
+                  }
+                }
+              }
+            }
+            continue;
+          }
+
+          if (biome === BIOME.SAVANNA && floraChance > 0.75) {
+            const trunkHeight = 3 + Math.floor(hash2D(x, z, config.seed + 215) * 2);
+            for (let i = 1; i <= trunkHeight; i += 1) {
+              if (h + i < config.sizeY) setBlock(x, h + i, z, BLOCK.WOOD, false);
+            }
+            const topY = h + trunkHeight;
+            for (let lx = -3; lx <= 3; lx += 1) {
+              for (let lz = -3; lz <= 3; lz += 1) {
+                const dist = Math.abs(lx) + Math.abs(lz);
                 if (dist > 4) continue;
-
                 const tx = x + lx;
-                const ty = topY + ly;
                 const tz = z + lz;
-                if (!inBounds(tx, ty, tz)) continue;
+                if (!inBounds(tx, topY, tz)) continue;
+                if (getBlock(tx, topY, tz) === BLOCK.AIR) {
+                  setBlock(tx, topY, tz, BLOCK.LEAVES, false);
+                }
+                if (dist <= 2 && inBounds(tx, topY + 1, tz) && getBlock(tx, topY + 1, tz) === BLOCK.AIR) {
+                  setBlock(tx, topY + 1, tz, BLOCK.LEAVES, false);
+                }
+              }
+            }
+            continue;
+          }
 
-                const current = getBlock(tx, ty, tz);
-                if (current === BLOCK.AIR || current === BLOCK.WATER) {
-                  setBlock(tx, ty, tz, BLOCK.LEAVES, false);
+          if (floraChance > 0.77) {
+            const trunkHeight = 4 + Math.floor(hash2D(x, z, config.seed + 55) * 3);
+            for (let i = 1; i <= trunkHeight; i += 1) {
+              if (h + i < config.sizeY) setBlock(x, h + i, z, BLOCK.WOOD, false);
+            }
+
+            const topY = h + trunkHeight;
+            for (let lx = -2; lx <= 2; lx += 1) {
+              for (let lz = -2; lz <= 2; lz += 1) {
+                for (let ly = -2; ly <= 2; ly += 1) {
+                  const dist = Math.abs(lx) + Math.abs(lz) + Math.max(0, ly - 1);
+                  if (dist > 4) continue;
+
+                  const tx = x + lx;
+                  const ty = topY + ly;
+                  const tz = z + lz;
+                  if (!inBounds(tx, ty, tz)) continue;
+
+                  const current = getBlock(tx, ty, tz);
+                  if (current === BLOCK.AIR || current === BLOCK.WATER) {
+                    setBlock(tx, ty, tz, BLOCK.LEAVES, false);
+                  }
                 }
               }
             }
@@ -1115,8 +1290,11 @@ export function createWorldState(configOverrides = {}) {
       sizeX: config.sizeX,
       sizeY: config.sizeY,
       sizeZ: config.sizeZ,
+      biomes: { ...biomeSummary },
       locations: locations.map((loc) => ({ ...loc })),
     }),
+    getBiomeAt: (x, z) => biomeAt(x, z),
+    getBiomeSummary: () => ({ ...biomeSummary }),
     getDirtyChunkCount: () => dirtyChunks.size,
   };
 }

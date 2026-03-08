@@ -102,7 +102,7 @@ test("world meta exposes generated locations with at least one castle", () => {
   assert.equal(meta.locations.some((loc) => loc.type === "village"), true);
 });
 
-test("generated castle has stone walls around its center", () => {
+test("generated castle keeps solid walls around its center", () => {
   const world = createWorldState({ seed: 934201 });
   world.generate();
   const castle = world
@@ -115,21 +115,22 @@ test("generated castle has stone walls around its center", () => {
   const cz = Math.floor(castle.z);
   const sampleY = Math.floor(castle.y) + 2;
   let wallSamples = 0;
-  let stoneSamples = 0;
+  let solidSamples = 0;
 
   for (let dz = -6; dz <= 6; dz += 1) {
     for (let dx = -6; dx <= 6; dx += 1) {
       const onPerimeter = Math.abs(dx) === 6 || Math.abs(dz) === 6;
       if (!onPerimeter) continue;
       wallSamples += 1;
-      if (world.getBlock(cx + dx, sampleY, cz + dz) === BLOCK.STONE) {
-        stoneSamples += 1;
+      const block = world.getBlock(cx + dx, sampleY, cz + dz);
+      if (block !== BLOCK.AIR && block !== BLOCK.WATER) {
+        solidSamples += 1;
       }
     }
   }
 
   assert.equal(wallSamples > 0, true);
-  assert.equal(stoneSamples / wallSamples > 0.45, true);
+  assert.equal(solidSamples / wallSamples > 0.45, true);
 });
 
 test("generated world contains cloud blocks in upper sky layer", () => {
@@ -146,4 +147,14 @@ test("generated world contains cloud blocks in upper sky layer", () => {
   }
 
   assert.equal(cloudCount > 0, true);
+});
+
+test("generated world has multiple biome types", () => {
+  const world = createWorldState({ seed: 934201 });
+  world.generate();
+
+  const summary = world.getBiomeSummary();
+  const nonEmptyBiomeCount = Object.values(summary).filter((count) => count > 0).length;
+
+  assert.equal(nonEmptyBiomeCount >= 3, true);
 });

@@ -19,6 +19,24 @@ export const CRAFTING_RECIPES = {
     in: { [BLOCK.STONE]: 1 },
     out: { [BLOCK.SAND]: 1 },
   },
+  glass_from_sand: {
+    id: "glass_from_sand",
+    name: "Стекло из песка",
+    in: { [BLOCK.SAND]: 2 },
+    out: { [BLOCK.GLASS]: 1 },
+  },
+  torch_from_wood: {
+    id: "torch_from_wood",
+    name: "Факелы из дерева",
+    in: { [BLOCK.WOOD]: 1 },
+    out: { [BLOCK.TORCH]: 3 },
+  },
+  sandstone_from_sand: {
+    id: "sandstone_from_sand",
+    name: "Песчаник из песка",
+    in: { [BLOCK.SAND]: 3 },
+    out: { [BLOCK.SANDSTONE]: 1 },
+  },
 };
 
 export function getRecipeList() {

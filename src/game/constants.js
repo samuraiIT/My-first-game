@@ -25,6 +25,10 @@ export const BLOCK = {
   TORCH: 11,
   BRICK: 12,
   CLOUD: 13,
+  SNOW: 14,
+  SANDSTONE: 15,
+  DRY_GRASS: 16,
+  CACTUS: 17,
 };
 
 export const BLOCK_DEF = {
@@ -78,15 +82,19 @@ export const BLOCK_DEF = {
     drop: null,
     translucent: true,
   },
+  [BLOCK.SNOW]: { name: "Снег", color: [236, 244, 252], solid: true, placeable: true, drop: BLOCK.SNOW },
+  [BLOCK.SANDSTONE]: { name: "Песчаник", color: [216, 201, 154], solid: true, placeable: true, drop: BLOCK.SANDSTONE },
+  [BLOCK.DRY_GRASS]: { name: "Сухая трава", color: [170, 173, 88], solid: true, placeable: true, drop: BLOCK.DRY_GRASS },
+  [BLOCK.CACTUS]: { name: "Кактус", color: [76, 144, 74], solid: true, placeable: true, drop: BLOCK.CACTUS },
 };
 
 export const HOTBAR_BLOCKS = [
-  BLOCK.GRASS,
+  BLOCK.DRY_GRASS,
   BLOCK.DIRT,
   BLOCK.STONE,
   BLOCK.COBBLE,
   BLOCK.WOOD,
-  BLOCK.PLANK,
+  BLOCK.SANDSTONE,
   BLOCK.GLASS,
   BLOCK.TORCH,
 ];

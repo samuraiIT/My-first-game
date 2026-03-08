@@ -31,3 +31,12 @@ test("crafting fails when resources are missing", () => {
   assert.equal(result.ok, false);
   assert.equal(result.reason, "not_enough_items");
 });
+
+test("crafting sandstone from sand works", () => {
+  const inventory = createInventory({ [BLOCK.SAND]: 6 });
+  const result = craftRecipe(inventory, "sandstone_from_sand");
+
+  assert.equal(result.ok, true);
+  assert.equal(inventory.count(BLOCK.SAND), 3);
+  assert.equal(inventory.count(BLOCK.SANDSTONE), 1);
+});
