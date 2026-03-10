@@ -26,6 +26,20 @@ npm run test
 npm run bench
 ```
 
+### Docker-вариант
+
+```bash
+docker compose up --build
+```
+
+или
+
+```bash
+npm run docker:up
+```
+
+Сервис поднимается на `http://localhost:4173`.
+
 ## 4. Структура проекта
 
 - `src/main.js` - входная точка клиента
@@ -130,4 +144,4 @@ npm run bench
 - В браузере: DevTools Console для runtime-ошибок.
 - Если модуль не подхватился после правки: `Ctrl+Shift+R`.
 - Проверяй, что сервер запущен именно на `4173`.
-
+- Для контейнера проверяй статус: `docker compose ps` и логи: `docker compose logs -f`.

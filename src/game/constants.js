@@ -1,4 +1,4 @@
-export const GAME_TITLE = "VoxelCraft Prototype";
+export const GAME_TITLE = "My first game";
 
 export const WORLD = {
   sizeX: 96,

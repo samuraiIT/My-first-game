@@ -1,6 +1,6 @@
-# VoxelCraft (MVP)
+# My first game (MVP)
 
-VoxelCraft - open-source Minecraft-подобный sandbox-прототип на JavaScript/WebGL.
+My first game - open-source Minecraft-подобный sandbox-прототип на JavaScript/WebGL.
 
 Текущий статус: **MVP для публичной разработки на GitHub**.
 
@@ -36,6 +36,32 @@ npm run start
 
 Если после обновлений видишь старый UI/логику, сделай hard refresh: `Ctrl+Shift+R`.
 
+## Запуск через Docker
+
+Требования:
+
+- Docker Desktop или Docker Engine + Docker Compose
+
+Быстрый запуск:
+
+```bash
+docker compose up --build
+```
+
+Или через npm-скрипты:
+
+```bash
+npm run docker:up
+```
+
+После запуска игра доступна на `http://localhost:4173`.
+
+Остановка контейнеров:
+
+```bash
+docker compose down
+```
+
 ## Управление
 
 - `W/A/S/D` - движение
@@ -65,6 +91,7 @@ npm run start
 - [Stage 1 Architecture](./docs/stage-1-architecture.md)
 - [Stage 2 Architecture](./docs/stage-2-architecture.md)
 - [MVP Roadmap](./docs/roadmap.md)
+- [GitHub Rollout Guide](./docs/github-rollout.md)
 
 ## Скрипты
 
@@ -72,6 +99,10 @@ npm run start
 - `npm run serve` - alias для запуска
 - `npm run test` - автотесты (`node:test`)
 - `npm run bench` - синтетический бенч генерации/мешинга/тика
+- `npm run docker:build` - собрать Docker image
+- `npm run docker:run` - запустить образ напрямую
+- `npm run docker:up` - запуск через docker compose
+- `npm run docker:down` - остановка docker compose
 
 ## Open-source процесс
 
@@ -95,4 +126,3 @@ npm run start
 - Улучшение pathfinding и боевого AI.
 - Расширение контента (новые блоки, мобы, рецепты, структуры).
 - Более глубинная графика (мягкие тени, лучшее освещение, постэффекты).
-

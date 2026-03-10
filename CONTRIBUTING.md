@@ -1,6 +1,6 @@
 # Contributing Guide
 
-Спасибо за вклад в VoxelCraft.
+Спасибо за вклад в My first game.
 
 ## 1. Перед началом
 
@@ -77,4 +77,3 @@ npm run bench
 ## 8. Security
 
 Не публикуй уязвимости в открытых issue. Используй приватный канал из [SECURITY.md](./SECURITY.md).
-

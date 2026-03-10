@@ -1,13 +1,17 @@
 {
-  "name": "minecraft-clone",
+  "name": "my-first-game",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Voxel sandbox prototype with chunk meshing and local authoritative simulation",
+  "description": "My first game - voxel sandbox MVP with chunk meshing and local authoritative simulation",
   "scripts": {
     "start": "python3 -m http.server 4173",
     "serve": "python3 -m http.server 4173",
     "test": "node --test tests/*.test.mjs",
-    "bench": "node scripts/bench-world.mjs"
+    "bench": "node scripts/bench-world.mjs",
+    "docker:build": "docker build -t my-first-game .",
+    "docker:run": "docker run --rm -p 4173:4173 my-first-game",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down"
   }
 }

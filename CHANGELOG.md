@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Docker distribution files (`Dockerfile`, `docker-compose.yml`, `.dockerignore`).
+- Docker npm scripts for build/run/up/down automation.
+- GitHub rollout guide with release checklist.
 - Open-source repository package for public GitHub development.
 - MIT license.
 - Contributing guide.
@@ -14,6 +17,10 @@ All notable changes to this project are documented in this file.
 - GitHub issue and PR templates.
 - CI workflow for tests.
 - Detailed user and developer documentation.
+
+### Changed
+
+- Project/game naming updated to `My first game` in UI and metadata.
 
 ## [2.0.0] - 2026-03-10
 

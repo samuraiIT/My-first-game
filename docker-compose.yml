@@ -1,0 +1,9 @@
+services:
+  my-first-game:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: my-first-game
+    ports:
+      - "4173:4173"
+    restart: unless-stopped
