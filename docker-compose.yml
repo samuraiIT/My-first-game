@@ -1,3 +1,5 @@
+name: my-first-game
+
 services:
   my-first-game:
     build:
