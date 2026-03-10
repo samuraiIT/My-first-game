@@ -21,6 +21,7 @@ All notable changes to this project are documented in this file.
 ### Changed
 
 - Project/game naming updated to `My first game` in UI and metadata.
+- Docker Compose no longer uses fixed `container_name` to avoid name conflicts on repeated runs.
 
 ## [2.0.0] - 2026-03-10
 

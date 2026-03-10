@@ -19,10 +19,23 @@ npm run start
 Если хочешь запустить без локальной установки Node/Python:
 
 ```bash
-docker compose up --build
+docker compose up -d --build
 ```
 
 Игра будет доступна на `http://localhost:4173`.
+
+Проверка:
+
+```bash
+docker compose ps
+docker compose logs -f --tail=100
+```
+
+Чтобы остановить игру:
+
+```bash
+docker compose down
+```
 
 ## 2. Первый вход в игру
 

@@ -42,10 +42,22 @@ npm run start
 
 - Docker Desktop или Docker Engine + Docker Compose
 
-Быстрый запуск:
+Сборка образа:
 
 ```bash
-docker compose up --build
+docker compose build
+```
+
+Запуск в фоне (чтобы работало после выхода из терминала):
+
+```bash
+docker compose up -d
+```
+
+Запуск одной командой (с пересборкой и в фоне):
+
+```bash
+docker compose up -d --build
 ```
 
 Или через npm-скрипты:
@@ -56,11 +68,24 @@ npm run docker:up
 
 После запуска игра доступна на `http://localhost:4173`.
 
+Проверка, что сервис работает:
+
+```bash
+docker compose ps
+docker compose logs -f --tail=100
+```
+
+Остановить просмотр логов: `Ctrl+C` (контейнер продолжит работать).
+
 Остановка контейнеров:
 
 ```bash
 docker compose down
 ```
+
+Автоперезапуск после рестарта хоста уже включен в `docker-compose.yml`:
+
+- `restart: unless-stopped`
 
 ## Управление
 
