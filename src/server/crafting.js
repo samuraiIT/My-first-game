@@ -61,6 +61,12 @@ export const CRAFTING_RECIPES = {
     in: { [BLOCK.GRASS]: 1, [BLOCK.DIRT]: 1 },
     out: { [ITEM.CARROT]: 2 },
   },
+  lead_bundle: {
+    id: "lead_bundle",
+    name: "Поводок",
+    in: { [BLOCK.WOOD]: 1, [BLOCK.PLANK]: 1 },
+    out: { [ITEM.LEAD]: 1 },
+  },
 };
 
 export function getRecipeList() {

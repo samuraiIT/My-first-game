@@ -93,6 +93,7 @@ export const ITEM = {
   STONE_PICKAXE: 1002,
   WOODEN_SWORD: 1003,
   CARROT: 1004,
+  LEAD: 1005,
 };
 
 export const ITEM_DEF = {
@@ -136,6 +137,16 @@ export const ITEM_DEF = {
     miningTier: 0,
     durabilityMax: 0,
   },
+  [ITEM.LEAD]: {
+    name: "Поводок",
+    color: [188, 148, 108],
+    kind: "utility",
+    toolType: "lead",
+    attackDamage: 1,
+    miningBase: 0.22,
+    miningTier: 0,
+    durabilityMax: 0,
+  },
 };
 
 export const HOTBAR_SLOTS = [
@@ -143,6 +154,7 @@ export const HOTBAR_SLOTS = [
   { kind: "item", id: ITEM.STONE_PICKAXE },
   { kind: "item", id: ITEM.WOODEN_SWORD },
   { kind: "item", id: ITEM.CARROT },
+  { kind: "item", id: ITEM.LEAD },
   { kind: "block", id: BLOCK.COBBLE },
   { kind: "block", id: BLOCK.WOOD },
   { kind: "block", id: BLOCK.GLASS },
@@ -170,6 +182,16 @@ export const PLAYER = {
   sprintSpeed: 7.1,
   airControl: 0.22,
   friction: 13,
+  waterSpeed: 3.25,
+  waterSprintSpeed: 4.15,
+  waterControl: 6.4,
+  waterVerticalControl: 7.8,
+  waterGravityScale: 0.22,
+  swimUpVelocity: 4.9,
+  swimDownVelocity: 3.8,
+  waterSinkVelocity: 1.15,
+  waterMaxRiseSpeed: 5.3,
+  waterMaxFallSpeed: 7.1,
   fallDamageThreshold: 11.5,
   fallDamageScale: 1.6,
   drownDamage: 2,
@@ -231,6 +253,8 @@ export const PASSIVE_MOB = {
   maxCount: 18,
   speed: 1.2,
   fleeSpeed: 2,
+  tetherRadius: 4.25,
+  tetherPullSpeed: 3.1,
   spawnPerVillage: 5,
   spawnRadius: 12,
   panicRadius: 4.5,

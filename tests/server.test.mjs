@@ -119,6 +119,80 @@ test("feeding passive mob with carrot enables follow behavior", () => {
   assert.equal(after.interactionTarget.type === "passive" || followingCount > 0, true);
 });
 
+test("lead can tether passive mob and keep it near anchor", () => {
+  const centerX = 30;
+  const centerY = 12;
+  const centerZ = 30;
+  const server = createTestServer({
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: -0.4,
+    },
+    passiveMobConfig: {
+      maxCount: 24,
+      spawnPerVillage: 0,
+      speed: 1.2,
+      fleeSpeed: 2.2,
+      tetherRadius: 3.5,
+      tetherPullSpeed: 3.2,
+    },
+  });
+
+  for (let z = centerZ - 8; z <= centerZ + 8; z += 1) {
+    for (let x = centerX - 8; x <= centerX + 8; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  const spawned = server.debugSpawnPassive({
+    kind: "pig",
+    x: centerX + 0.5,
+    y: centerY + 1,
+    z: centerZ + 2.75,
+  });
+  assert.equal(spawned, true);
+
+  server.setSelectedHotbar(4); // lead slot
+  server.setView(0, -0.4);
+  server.setInput({ placing: true });
+  for (let i = 0; i < 4; i += 1) {
+    server.tick(0.05);
+  }
+  server.setInput({ placing: false });
+  server.tick(0.05);
+
+  const afterTether = server.getSnapshot();
+  const tethered = afterTether.passives.find((entity) => entity.tethered);
+  assert.equal(Boolean(tethered), true);
+  assert.equal(afterTether.interactionTarget.type === "passive" || tethered.tethered === true, true);
+
+  let maxDistFromAnchor = 0;
+  let observedTethered = false;
+  for (let i = 0; i < 220; i += 1) {
+    server.tick(0.05);
+    const snapshot = server.getSnapshot();
+    const entity = snapshot.passives.find((p) => p.id === tethered.id) ?? snapshot.passives[0];
+    if (!entity || !entity.tethered) continue;
+    observedTethered = true;
+
+    const anchorX = entity.tetherX + 0.5;
+    const anchorZ = entity.tetherZ + 0.5;
+    const dist = Math.hypot(entity.x - anchorX, entity.z - anchorZ);
+    if (dist > maxDistFromAnchor) {
+      maxDistFromAnchor = dist;
+    }
+  }
+
+  assert.equal(observedTethered, true);
+  assert.equal(maxDistFromAnchor <= (tethered.tetherRadius ?? 4) + 0.85, true);
+});
+
 test("server persistence writes player/world/inventory", () => {
   const storage = createMemoryStorage();
   const server = createTestServer({ storage });
@@ -211,6 +285,61 @@ test("server applies drowning damage and regenerates after surfacing", () => {
   assert.equal(afterRegenSnapshot.health > beforeRegen, true);
   assert.equal(afterRegenSnapshot.health <= PLAYER.maxHealth, true);
   assert.equal(afterRegenSnapshot.air > 0, true);
+});
+
+test("server allows controlled swimming in water (Space up, Shift down)", () => {
+  const centerX = 12;
+  const centerY = 10;
+  const centerZ = 12;
+
+  const createSwimScene = (initialPitch = 0) => {
+    const server = createTestServer({
+      initialPlayerState: {
+        x: centerX + 0.5,
+        y: centerY + 0.5,
+        z: centerZ + 0.5,
+        yaw: 0,
+        pitch: initialPitch,
+      },
+    });
+    for (let z = centerZ - 2; z <= centerZ + 2; z += 1) {
+      for (let x = centerX - 2; x <= centerX + 2; x += 1) {
+        server.world.setBlock(x, centerY - 4, z, BLOCK.STONE, false);
+        server.world.setBlock(x, centerY - 3, z, BLOCK.WATER, false);
+        server.world.setBlock(x, centerY - 2, z, BLOCK.WATER, false);
+        server.world.setBlock(x, centerY - 1, z, BLOCK.WATER, false);
+        server.world.setBlock(x, centerY, z, BLOCK.WATER, false);
+        server.world.setBlock(x, centerY + 1, z, BLOCK.WATER, false);
+        server.world.setBlock(x, centerY + 2, z, BLOCK.WATER, false);
+        server.world.setBlock(x, centerY + 3, z, BLOCK.AIR, false);
+      }
+    }
+    return server;
+  };
+
+  const upServer = createSwimScene();
+  const downServer = createSwimScene();
+
+  const yStartUp = upServer.getSnapshot().player.y;
+  const yStartDown = downServer.getSnapshot().player.y;
+
+  upServer.setInput({ jump: true });
+  downServer.setInput({ dive: true, sprint: true });
+
+  for (let i = 0; i < 30; i += 1) {
+    upServer.tick(0.05);
+    downServer.tick(0.05);
+  }
+
+  upServer.setInput({ jump: false });
+  downServer.setInput({ dive: false, sprint: false });
+
+  const yAfterUp = upServer.getSnapshot().player.y;
+  const yAfterDown = downServer.getSnapshot().player.y;
+
+  assert.equal(yAfterUp > yStartUp + 0.45, true);
+  assert.equal(yAfterDown < yStartDown - 0.25, true);
+  assert.equal(yAfterUp > yAfterDown + 0.5, true);
 });
 
 test("server spawns hostile mobs and applies contact damage", () => {
@@ -668,10 +797,74 @@ test("tool durability decreases and hostile kills grant loot/xp", () => {
 
   const woodenPickDur = afterMine.player.toolDurability?.[ITEM.WOODEN_PICKAXE] ?? ITEM_DEF[ITEM.WOODEN_PICKAXE].durabilityMax;
   const woodenSwordDur = afterFight.player.toolDurability?.[ITEM.WOODEN_SWORD] ?? ITEM_DEF[ITEM.WOODEN_SWORD].durabilityMax;
+  const hostileLootIds = [BLOCK.DIRT, BLOCK.WOOD, BLOCK.TORCH, BLOCK.SAND, ITEM.CARROT];
+  const gainedHostileLoot = hostileLootIds.some((itemId) => (afterFight.inventory[itemId] ?? 0) > (afterMine.inventory[itemId] ?? 0));
 
   assert.equal(server.world.getBlock(mineX, mineY, mineZ), BLOCK.AIR);
   assert.equal(woodenPickDur < ITEM_DEF[ITEM.WOODEN_PICKAXE].durabilityMax, true);
   assert.equal((afterFight.player.xp ?? 0) >= 5 || (afterFight.player.xpLevel ?? 1) > 1, true);
-  assert.equal((afterFight.inventory[BLOCK.DIRT] ?? 0) >= 1, true);
+  assert.equal(gainedHostileLoot, true);
   assert.equal(woodenSwordDur < ITEM_DEF[ITEM.WOODEN_SWORD].durabilityMax, true);
+});
+
+test("melee attacks prioritize hostile in crosshair even with block behind target", () => {
+  const centerX = 18;
+  const centerY = 12;
+  const centerZ = 18;
+  const server = createTestServer({
+    initialPlayerState: {
+      x: centerX + 0.5,
+      y: centerY,
+      z: centerZ + 0.5,
+      yaw: 0,
+      pitch: 0,
+    },
+    mobConfig: {
+      maxCount: 0,
+      speed: 0.9,
+      aggroRadius: 8,
+      attackRadius: 1.5,
+      attackDamage: 1,
+      attackCooldown: 0.45,
+      attackWindup: 0.05,
+      playerHurtCooldown: 0.2,
+      maxHealth: 10,
+      buildersEnabled: false,
+    },
+  });
+
+  for (let z = centerZ - 8; z <= centerZ + 8; z += 1) {
+    for (let x = centerX - 8; x <= centerX + 8; x += 1) {
+      server.world.setBlock(x, centerY - 1, z, BLOCK.STONE, false);
+      for (let y = centerY; y < WORLD.sizeY; y += 1) {
+        server.world.setBlock(x, y, z, BLOCK.AIR, false);
+      }
+    }
+  }
+
+  const spawned = server.debugSpawnHostile({
+    x: centerX + 0.5,
+    y: centerY + 1,
+    z: centerZ + 2.25,
+    health: 10,
+  });
+  assert.equal(spawned, true);
+
+  // Solid block stays behind the mob on the same ray.
+  server.world.setBlock(centerX, centerY + 1, centerZ + 4, BLOCK.STONE, false);
+  server.setSelectedHotbar(2); // wooden sword
+  server.setView(0, 0);
+
+  const hpBefore = server.getSnapshot().mobs[0]?.health ?? 0;
+  server.setInput({ breaking: true });
+  for (let i = 0; i < 40; i += 1) {
+    server.tick(0.05);
+    const current = server.getSnapshot().mobs[0];
+    if (!current || current.health < hpBefore) break;
+  }
+  server.setInput({ breaking: false });
+  server.tick(0.05);
+
+  const hpAfter = server.getSnapshot().mobs[0]?.health ?? 0;
+  assert.equal(hpAfter < hpBefore, true);
 });

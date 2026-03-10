@@ -114,6 +114,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   };
   const starterItemCount = (itemId) => {
     if (itemId === ITEM.CARROT) return 8;
+    if (itemId === ITEM.LEAD) return 1;
     return 1;
   };
   if (inventory.isEmpty()) {
@@ -195,6 +196,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     right: false,
     jump: false,
     sprint: false,
+    dive: false,
     breaking: false,
     placing: false,
   };
@@ -205,6 +207,7 @@ export function createLocalServer(optionsOrStorage = {}) {
   let selectedHotbar = 0;
   let breakCooldown = 0;
   let placeCooldown = 0;
+  let leadToggleCooldown = 0;
   let dayTime = ((initialDayTime % 1) + 1) % 1;
   let craftMessage = "";
   let randomState = ((WORLD.seed ^ 0x9e3779b9) >>> 0) + 1;
@@ -233,6 +236,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     kind: "",
     distance: 0,
     following: false,
+    tethered: false,
   };
 
   const breakState = {
@@ -245,7 +249,19 @@ export function createLocalServer(optionsOrStorage = {}) {
   };
 
   const ATTACK_ACTION_COOLDOWN = 0.24;
+  const MELEE_ATTACK_RANGE = 3.7;
   const passiveTargetRay = {
+    hit: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    nx: 0,
+    ny: 0,
+    nz: 0,
+    block: BLOCK.AIR,
+    distance: 0,
+  };
+  const hostileTargetRay = {
     hit: false,
     x: 0,
     y: 0,
@@ -401,10 +417,30 @@ export function createLocalServer(optionsOrStorage = {}) {
   }
 
   function isHeadUnderwater() {
-    const hx = Math.floor(player.x);
-    const hy = Math.floor(player.y + PLAYER.eyeHeight);
-    const hz = Math.floor(player.z);
-    return world.getBlock(hx, hy, hz) === BLOCK.WATER;
+    return isPlayerWaterAtOffset(PLAYER.eyeHeight);
+  }
+
+  function isPlayerWaterAtOffset(offsetY) {
+    const sampleY = Math.floor(player.y + offsetY);
+    const reach = PLAYER.radius * 0.95;
+    const minX = Math.floor(player.x - reach);
+    const maxX = Math.floor(player.x + reach);
+    const minZ = Math.floor(player.z - reach);
+    const maxZ = Math.floor(player.z + reach);
+    for (let z = minZ; z <= maxZ; z += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        if (world.getBlock(x, sampleY, z) === BLOCK.WATER) return true;
+      }
+    }
+    return false;
+  }
+
+  function isPlayerInWater() {
+    return (
+      isPlayerWaterAtOffset(0.08) ||
+      isPlayerWaterAtOffset(PLAYER.height * 0.48) ||
+      isPlayerWaterAtOffset(PLAYER.height * 0.82)
+    );
   }
 
   function updateVitals(dt) {
@@ -442,7 +478,13 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
   }
 
-  function findWalkableSurfaceY(x, z) {
+  function isMobInWaterAt(px, py, pz) {
+    const foot = world.getBlock(Math.floor(px), Math.floor(py + 0.08), Math.floor(pz));
+    const body = world.getBlock(Math.floor(px), Math.floor(py + mobConfig.height * 0.55), Math.floor(pz));
+    return foot === BLOCK.WATER || body === BLOCK.WATER;
+  }
+
+  function findWalkableSurfaceY(x, z, avoidWater = false) {
     if (!world.inBounds(x, 1, z)) return null;
 
     for (let y = WORLD.sizeY - 3; y >= 1; y -= 1) {
@@ -451,6 +493,8 @@ export function createLocalServer(optionsOrStorage = {}) {
 
       const body = world.getBlock(x, y + 1, z);
       const head = world.getBlock(x, y + 2, z);
+      if (BLOCK_DEF[body].solid || BLOCK_DEF[head].solid) continue;
+      if (avoidWater && (body === BLOCK.WATER || head === BLOCK.WATER)) continue;
       if (body === BLOCK.AIR && head === BLOCK.AIR) {
         return y;
       }
@@ -459,7 +503,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     return null;
   }
 
-  function findWalkableSurfaceNearY(x, z, aroundSurfaceY) {
+  function findWalkableSurfaceNearY(x, z, aroundSurfaceY, avoidWater = false) {
     if (!world.inBounds(x, 1, z)) return null;
 
     const minY = clamp(Math.floor(aroundSurfaceY - mobConfig.dropDown), 1, WORLD.sizeY - 3);
@@ -472,6 +516,7 @@ export function createLocalServer(optionsOrStorage = {}) {
       const body = world.getBlock(x, y + 1, z);
       const head = world.getBlock(x, y + 2, z);
       if (BLOCK_DEF[body].solid || BLOCK_DEF[head].solid) continue;
+      if (avoidWater && (body === BLOCK.WATER || head === BLOCK.WATER)) continue;
       return y;
     }
 
@@ -542,8 +587,9 @@ export function createLocalServer(optionsOrStorage = {}) {
       const distToPlayer = Math.hypot(player.x - mx, player.z - mz);
       if (distToPlayer < mobConfig.spawnRadiusMin * 0.9) continue;
 
-      const surfaceY = findWalkableSurfaceNearY(Math.floor(mx), Math.floor(mz), player.y - 1);
+      const surfaceY = findWalkableSurfaceNearY(Math.floor(mx), Math.floor(mz), player.y - 1, true);
       if (surfaceY === null) continue;
+      if (isMobInWaterAt(mx, surfaceY + 1, mz)) continue;
 
       const builderChance = clamp(mobConfig.builderChance, 0, 1);
       const isBuilder = mobConfig.buildersEnabled !== false && random() < builderChance;
@@ -586,11 +632,14 @@ export function createLocalServer(optionsOrStorage = {}) {
   function debugSpawnHostile(options = {}) {
     const mx = clamp(Number.isFinite(options.x) ? options.x : player.x + 1.4, 2, WORLD.sizeX - 3);
     const mz = clamp(Number.isFinite(options.z) ? options.z : player.z + 1.4, 2, WORLD.sizeZ - 3);
-    let surfaceY = Number.isFinite(options.y) ? Math.floor(options.y) - 1 : findWalkableSurfaceNearY(Math.floor(mx), Math.floor(mz), player.y - 1);
+    let surfaceY = Number.isFinite(options.y)
+      ? Math.floor(options.y) - 1
+      : findWalkableSurfaceNearY(Math.floor(mx), Math.floor(mz), player.y - 1, true);
     if (!Number.isFinite(surfaceY)) {
-      surfaceY = findWalkableSurfaceY(Math.floor(mx), Math.floor(mz));
+      surfaceY = findWalkableSurfaceY(Math.floor(mx), Math.floor(mz), true);
     }
     if (!Number.isFinite(surfaceY)) return false;
+    if (isMobInWaterAt(mx, surfaceY + 1, mz)) return false;
 
     const isBuilder = options.builder === true;
     mobs.push({
@@ -636,6 +685,15 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
     entity.followTimer = Number.isFinite(options.followTimer) ? Math.max(0, options.followTimer) : 0;
     entity.calmTimer = Number.isFinite(options.calmTimer) ? Math.max(0, options.calmTimer) : 0;
+    if (Number.isFinite(options.tetherRadius)) {
+      entity.tetherRadius = Math.max(2, options.tetherRadius);
+    }
+    entity.tethered = options.tethered === true;
+    if (entity.tethered) {
+      entity.tetherX = Math.floor(player.x);
+      entity.tetherY = Math.max(1, Math.floor(player.y));
+      entity.tetherZ = Math.floor(player.z);
+    }
     return true;
   }
 
@@ -714,6 +772,11 @@ export function createLocalServer(optionsOrStorage = {}) {
       panicTimer: 0,
       calmTimer: 0,
       followTimer: 0,
+      tethered: false,
+      tetherX: 0,
+      tetherY: 0,
+      tetherZ: 0,
+      tetherRadius: Math.max(2, passiveConfig.tetherRadius),
     };
     passives.push(entity);
     return entity;
@@ -751,15 +814,73 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
   }
 
+  function ensureTetherAnchor(entity) {
+    if (!entity.tethered) return false;
+    if (
+      !Number.isFinite(entity.tetherX) ||
+      !Number.isFinite(entity.tetherY) ||
+      !Number.isFinite(entity.tetherZ)
+    ) {
+      entity.tetherX = Math.floor(entity.x);
+      entity.tetherY = Math.max(1, Math.floor(entity.y));
+      entity.tetherZ = Math.floor(entity.z);
+    }
+    entity.tetherRadius = Math.max(2, Number(entity.tetherRadius) || passiveConfig.tetherRadius || 4);
+    return true;
+  }
+
+  function hardClampPassiveToTether(entity) {
+    if (!ensureTetherAnchor(entity)) return;
+
+    const radius = entity.tetherRadius;
+    const anchorX = entity.tetherX + 0.5;
+    const anchorZ = entity.tetherZ + 0.5;
+    const dx = entity.x - anchorX;
+    const dz = entity.z - anchorZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= radius + 0.05) return;
+
+    const nx = anchorX + (dx / Math.max(0.001, dist)) * radius * 0.98;
+    const nz = anchorZ + (dz / Math.max(0.001, dist)) * radius * 0.98;
+    const aroundY = Number.isFinite(entity.tetherY) ? entity.tetherY : entity.y - 1;
+    const surfaceY = findWalkableSurfaceNearY(Math.floor(nx), Math.floor(nz), aroundY);
+    if (surfaceY === null) return;
+
+    const ny = surfaceY + 1;
+    if (passiveCollidesAt(entity, nx, ny, nz)) return;
+    entity.x = nx;
+    entity.y = ny;
+    entity.z = nz;
+  }
+
+  function pullPassiveToTether(entity, dt, speed) {
+    if (!ensureTetherAnchor(entity)) return false;
+    const radius = entity.tetherRadius;
+    const anchorX = entity.tetherX + 0.5;
+    const anchorZ = entity.tetherZ + 0.5;
+    const toAnchorX = anchorX - entity.x;
+    const toAnchorZ = anchorZ - entity.z;
+    const dist = Math.hypot(toAnchorX, toAnchorZ);
+    if (dist <= radius * 0.96) return false;
+
+    const dirX = toAnchorX / Math.max(0.001, dist);
+    const dirZ = toAnchorZ / Math.max(0.001, dist);
+    movePassiveBy(entity, dirX * speed * dt, dirZ * speed * dt);
+    hardClampPassiveToTether(entity);
+    return true;
+  }
+
   function updatePassiveMobs(dt) {
     const panicRadius = Math.max(1.5, passiveConfig.panicRadius);
     const baseSpeed = Math.max(0.25, passiveConfig.speed);
     const fleeSpeed = Math.max(baseSpeed, passiveConfig.fleeSpeed);
     const followSpeed = Math.max(baseSpeed * 1.18, fleeSpeed * 0.85);
+    const tetherPullSpeed = Math.max(followSpeed, passiveConfig.tetherPullSpeed ?? followSpeed);
     const wanderMin = Math.max(0.4, passiveConfig.wanderIntervalMin);
     const wanderMax = Math.max(wanderMin, passiveConfig.wanderIntervalMax);
 
     for (const entity of passives) {
+      const tethered = ensureTetherAnchor(entity);
       entity.wanderTimer -= dt;
       entity.panicTimer = Math.max(0, entity.panicTimer - dt);
       entity.calmTimer = Math.max(0, entity.calmTimer - dt);
@@ -783,6 +904,9 @@ export function createLocalServer(optionsOrStorage = {}) {
 
         const speed = dist > 1.65 ? followSpeed : baseSpeed * 0.55;
         movePassiveBy(entity, entity.dirX * speed * dt, entity.dirZ * speed * dt);
+        if (tethered) {
+          pullPassiveToTether(entity, dt, tetherPullSpeed);
+        }
         continue;
       }
 
@@ -801,6 +925,15 @@ export function createLocalServer(optionsOrStorage = {}) {
 
       const speed = entity.panicTimer > 0 ? fleeSpeed : baseSpeed;
       movePassiveBy(entity, entity.dirX * speed * dt, entity.dirZ * speed * dt);
+      if (tethered) {
+        pullPassiveToTether(entity, dt, tetherPullSpeed);
+      }
+    }
+
+    for (const entity of passives) {
+      if (entity.tethered) {
+        hardClampPassiveToTether(entity);
+      }
     }
   }
 
@@ -819,11 +952,17 @@ export function createLocalServer(optionsOrStorage = {}) {
       const nx = mob.x + sx;
       const nz = mob.z + sz;
       const baseSurfaceY = mob.y - 1;
-      const nextSurfaceY = findWalkableSurfaceNearY(Math.floor(nx), Math.floor(nz), baseSurfaceY);
+      let nextSurfaceY = findWalkableSurfaceNearY(Math.floor(nx), Math.floor(nz), baseSurfaceY, true);
+      if (nextSurfaceY === null) {
+        nextSurfaceY = findWalkableSurfaceNearY(Math.floor(nx), Math.floor(nz), baseSurfaceY, false);
+      }
       if (nextSurfaceY === null) break;
 
       const ny = nextSurfaceY + 1;
       if (mobCollidesAt(nx, ny, nz)) break;
+      const nowInWater = isMobInWaterAt(mob.x, mob.y, mob.z);
+      const nextInWater = isMobInWaterAt(nx, ny, nz);
+      if (!nowInWater && nextInWater) break;
 
       const drop = baseSurfaceY - nextSurfaceY;
       if (drop > mobConfig.fallDamageThreshold) {
@@ -1353,6 +1492,7 @@ export function createLocalServer(optionsOrStorage = {}) {
 
   function updatePlayer(dt) {
     const wasGrounded = player.grounded;
+    const inWater = isPlayerInWater();
 
     const yawSin = Math.sin(player.yaw);
     const yawCos = Math.cos(player.yaw);
@@ -1384,31 +1524,46 @@ export function createLocalServer(optionsOrStorage = {}) {
     }
 
     const movingInput = wishMag > 0.0001;
-    if (input.sprint && movingInput) {
+    if (!inWater && input.sprint && movingInput) {
       player.stamina = Math.max(0, player.stamina - dt * 1.55);
     } else {
       player.stamina = Math.min(player.maxStamina, player.stamina + dt * 0.9);
     }
 
-    const canSprint = input.sprint && movingInput && player.stamina > 0.5;
-    const targetSpeed = canSprint ? PLAYER.sprintSpeed : PLAYER.speed;
+    const canSprint = !inWater && input.sprint && movingInput && player.stamina > 0.5;
+    const swimFast = inWater && input.sprint && movingInput;
+    const targetSpeed = inWater ? (swimFast ? PLAYER.waterSprintSpeed : PLAYER.waterSpeed) : canSprint ? PLAYER.sprintSpeed : PLAYER.speed;
     const targetVx = wishX * targetSpeed;
     const targetVz = wishZ * targetSpeed;
 
-    const accel = player.grounded ? PLAYER.friction : PLAYER.airControl;
+    const accel = inWater ? PLAYER.waterControl : player.grounded ? PLAYER.friction : PLAYER.airControl;
     const blend = clamp(accel * dt, 0, 1);
 
     player.vx = lerp(player.vx, targetVx, blend);
     player.vz = lerp(player.vz, targetVz, blend);
 
-    if (player.grounded && input.jump) {
-      player.vy = PLAYER.jumpVel;
-      player.grounded = false;
+    if (inWater) {
+      const verticalBlend = clamp(PLAYER.waterVerticalControl * dt, 0, 1);
+      let targetVy = -PLAYER.waterSinkVelocity;
+      if (input.jump) {
+        targetVy = PLAYER.swimUpVelocity;
+      } else if (input.dive) {
+        targetVy = -PLAYER.swimDownVelocity;
+      }
+      player.vy = lerp(player.vy, targetVy, verticalBlend);
+      player.vy += PLAYER.gravity * PLAYER.waterGravityScale * dt;
+      player.vy = clamp(player.vy, -PLAYER.waterMaxFallSpeed, PLAYER.waterMaxRiseSpeed);
       player.fallSpeed = 0;
-    }
+    } else {
+      if (player.grounded && input.jump) {
+        player.vy = PLAYER.jumpVel;
+        player.grounded = false;
+        player.fallSpeed = 0;
+      }
 
-    player.vy += PLAYER.gravity * dt;
-    player.vy = Math.max(player.vy, -50);
+      player.vy += PLAYER.gravity * dt;
+      player.vy = Math.max(player.vy, -50);
+    }
 
     if (!player.grounded && player.vy < player.fallSpeed) {
       player.fallSpeed = player.vy;
@@ -1419,8 +1574,9 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     player.grounded = false;
     moveWithCollision(player.vy * dt, "y");
+    const inWaterAfter = isPlayerInWater();
 
-    if (!wasGrounded && player.grounded) {
+    if (!wasGrounded && player.grounded && !inWaterAfter) {
       const impactSpeed = Math.max(0, -player.fallSpeed);
       const damage = Math.floor((impactSpeed - PLAYER.fallDamageThreshold) * PLAYER.fallDamageScale);
       if (damage > 0) {
@@ -1428,7 +1584,7 @@ export function createLocalServer(optionsOrStorage = {}) {
       }
       player.fallSpeed = 0;
     }
-    if (player.grounded) {
+    if (player.grounded || inWaterAfter) {
       player.fallSpeed = 0;
     }
 
@@ -1462,6 +1618,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     interactionTarget.kind = "";
     interactionTarget.distance = 0;
     interactionTarget.following = false;
+    interactionTarget.tethered = false;
   }
 
   function findPassiveTarget(maxDistance = 4.6) {
@@ -1505,6 +1662,49 @@ export function createLocalServer(optionsOrStorage = {}) {
     return { entity: bestEntity, distance: bestDistance };
   }
 
+  function findHostileTarget(maxDistance = MELEE_ATTACK_RANGE) {
+    if (mobs.length === 0) return null;
+
+    const [fx, fy, fz] = forwardFromYawPitch(player.yaw, player.pitch);
+    const eyeX = player.x;
+    const eyeY = player.y + PLAYER.eyeHeight;
+    const eyeZ = player.z;
+    const centerYOffset = 0.9;
+    const hitRadius = Math.max(0.78, mobConfig.radius + 0.42);
+
+    let bestIndex = -1;
+    let bestDistance = Infinity;
+
+    for (let i = 0; i < mobs.length; i += 1) {
+      const mob = mobs[i];
+      const centerX = mob.x;
+      const centerY = mob.y + centerYOffset;
+      const centerZ = mob.z;
+      const dx = centerX - eyeX;
+      const dy = centerY - eyeY;
+      const dz = centerZ - eyeZ;
+      const t = dx * fx + dy * fy + dz * fz;
+      if (t < 0.22 || t > maxDistance) continue;
+
+      raycastVoxel(world, eyeX, eyeY, eyeZ, fx, fy, fz, t, hostileTargetRay, true);
+      if (hostileTargetRay.hit) continue;
+
+      const px = eyeX + fx * t;
+      const py = eyeY + fy * t;
+      const pz = eyeZ + fz * t;
+      const miss = Math.hypot(centerX - px, centerY - py, centerZ - pz);
+      if (miss > hitRadius) continue;
+
+      if (t < bestDistance) {
+        bestDistance = t;
+        bestIndex = i;
+      }
+    }
+
+    if (bestIndex === -1) return null;
+    return { index: bestIndex, mob: mobs[bestIndex], distance: bestDistance };
+  }
+
   function computeInteractionTarget() {
     resetInteractionTarget();
     const passiveHit = findPassiveTarget(4.8);
@@ -1515,6 +1715,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     interactionTarget.kind = passiveHit.entity.kind;
     interactionTarget.distance = passiveHit.distance;
     interactionTarget.following = passiveHit.entity.followTimer > 0;
+    interactionTarget.tethered = passiveHit.entity.tethered === true;
     return interactionTarget;
   }
 
@@ -1637,41 +1838,15 @@ export function createLocalServer(optionsOrStorage = {}) {
     return true;
   }
 
-  function tryAttackMob() {
-    if (mobs.length === 0) return false;
+  function tryAttackMob(aimTarget = null) {
+    const hit = aimTarget ?? findHostileTarget(MELEE_ATTACK_RANGE);
+    if (!hit) return false;
 
-    const [fx, fy, fz] = forwardFromYawPitch(player.yaw, player.pitch);
-    const eyeX = player.x;
-    const eyeY = player.y + PLAYER.eyeHeight;
-    const eyeZ = player.z;
-
-    let bestIndex = -1;
-    let bestT = Infinity;
-
-    for (let i = 0; i < mobs.length; i += 1) {
-      const mob = mobs[i];
-      const dx = mob.x - eyeX;
-      const dy = mob.y + 0.9 - eyeY;
-      const dz = mob.z - eyeZ;
-      const t = dx * fx + dy * fy + dz * fz;
-      if (t < 0.25 || t > 3.5) continue;
-
-      const px = eyeX + fx * t;
-      const py = eyeY + fy * t;
-      const pz = eyeZ + fz * t;
-      const miss = Math.hypot(mob.x - px, mob.y + 0.9 - py, mob.z - pz);
-      if (miss > 0.8) continue;
-
-      if (t < bestT) {
-        bestT = t;
-        bestIndex = i;
-      }
-    }
-
-    if (bestIndex === -1) return false;
-
+    const bestIndex = hit.index;
     const mob = mobs[bestIndex];
-    mob.health -= selectedAttackDamage();
+    if (!mob) return false;
+
+    mob.health = Math.max(0, mob.health - selectedAttackDamage());
     const slot = getSelectedSlot();
     if (slot.kind === "item") {
       consumeToolDurability(slot.id, 1);
@@ -1726,11 +1901,44 @@ export function createLocalServer(optionsOrStorage = {}) {
     return true;
   }
 
+  function tryToggleLeashPassive() {
+    const slot = getSelectedSlot();
+    if (slot.kind !== "item" || slot.id !== ITEM.LEAD) return false;
+    if (!inventory.has(ITEM.LEAD, 1)) return false;
+    if (leadToggleCooldown > 0) return false;
+
+    const passiveHit = findPassiveTarget(4.8);
+    if (!passiveHit) return false;
+    const entity = passiveHit.entity;
+
+    if (entity.tethered) {
+      entity.tethered = false;
+      entity.followTimer = Math.max(entity.followTimer, 2.2);
+      leadToggleCooldown = 0.45;
+      craftMessage = `${passiveName(entity.kind)} отвязан`;
+      return true;
+    }
+
+    entity.tethered = true;
+    entity.tetherX = Math.floor(player.x);
+    entity.tetherY = Math.max(1, Math.floor(player.y));
+    entity.tetherZ = Math.floor(player.z);
+    entity.tetherRadius = Math.max(2, passiveConfig.tetherRadius);
+    entity.calmTimer = Math.max(entity.calmTimer, 6);
+    entity.panicTimer = 0;
+    leadToggleCooldown = 0.45;
+    hardClampPassiveToTether(entity);
+    craftMessage = `${passiveName(entity.kind)} привязан у базы`;
+    return true;
+  }
+
   function tryPlace() {
     const slot = getSelectedSlot();
     if (slot.kind === "item") {
       if (slot.id === ITEM.CARROT) {
         tryFeedPassive();
+      } else if (slot.id === ITEM.LEAD) {
+        tryToggleLeashPassive();
       }
       return;
     }
@@ -1762,6 +1970,7 @@ export function createLocalServer(optionsOrStorage = {}) {
     input.right = !!nextInput.right;
     input.jump = !!nextInput.jump;
     input.sprint = !!nextInput.sprint;
+    input.dive = !!nextInput.dive;
     input.breaking = !!nextInput.breaking;
     input.placing = !!nextInput.placing;
   }
@@ -1800,6 +2009,7 @@ export function createLocalServer(optionsOrStorage = {}) {
 
     breakCooldown -= dt;
     placeCooldown -= dt;
+    leadToggleCooldown = Math.max(0, leadToggleCooldown - dt);
 
     updatePlayer(dt);
     updateVitals(dt);
@@ -1808,15 +2018,27 @@ export function createLocalServer(optionsOrStorage = {}) {
     computeTarget();
     computeInteractionTarget();
 
-    if (input.breaking && target.hit && target.block !== BLOCK.AIR) {
-      updateBreakingProgress(dt);
-    } else {
-      resetBreakState();
-      if (input.breaking && breakCooldown <= 0) {
-        if (tryAttackMob()) {
+    if (input.breaking) {
+      const hostileHit = findHostileTarget(MELEE_ATTACK_RANGE);
+      const blockReachable = target.hit && target.block !== BLOCK.AIR;
+      const blockDistance = blockReachable && Number.isFinite(target.distance) ? target.distance : Infinity;
+      const hostilePreferred = hostileHit && hostileHit.distance <= blockDistance + 0.08;
+
+      if (hostilePreferred) {
+        resetBreakState();
+        if (breakCooldown <= 0 && tryAttackMob(hostileHit)) {
+          breakCooldown = ATTACK_ACTION_COOLDOWN;
+        }
+      } else if (blockReachable) {
+        updateBreakingProgress(dt);
+      } else {
+        resetBreakState();
+        if (breakCooldown <= 0 && tryAttackMob(hostileHit)) {
           breakCooldown = ATTACK_ACTION_COOLDOWN;
         }
       }
+    } else {
+      resetBreakState();
     }
 
     if (input.placing && placeCooldown <= 0) {
@@ -1868,6 +2090,7 @@ export function createLocalServer(optionsOrStorage = {}) {
         kind: interactionTarget.kind,
         distance: interactionTarget.distance,
         following: interactionTarget.following,
+        tethered: interactionTarget.tethered,
       },
       selectedHotbar,
       hotbar: HOTBAR_SLOTS.map((slot) => ({ kind: slot.kind, id: slot.id })),
@@ -1896,6 +2119,11 @@ export function createLocalServer(optionsOrStorage = {}) {
         z: entity.z,
         following: entity.followTimer > 0,
         followTimer: Math.max(0, entity.followTimer),
+        tethered: entity.tethered === true,
+        tetherX: entity.tetherX,
+        tetherY: entity.tetherY,
+        tetherZ: entity.tetherZ,
+        tetherRadius: entity.tetherRadius,
       })),
       meshQueue: world.getDirtyChunkCount(),
     };

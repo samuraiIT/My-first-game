@@ -31,8 +31,10 @@ uniform vec3 u_cameraPos;
 uniform vec3 u_fogColor;
 uniform vec2 u_fogRange;
 uniform float u_exposure;
+uniform float u_daylight;
 uniform vec2 u_resolution;
 uniform float u_vignetteStrength;
+uniform float u_textureNoise;
 
 float hash21(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -49,6 +51,18 @@ float noise2(vec2 p) {
   return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
 }
 
+float fbm2(vec2 p) {
+  float value = 0.0;
+  float amp = 0.56;
+  float freq = 1.0;
+  for (int i = 0; i < 4; i++) {
+    value += noise2(p * freq) * amp;
+    freq *= 2.03;
+    amp *= 0.5;
+  }
+  return value;
+}
+
 float isMat(float id) {
   return 1.0 - step(0.5, abs(v_material - id));
 }
@@ -62,88 +76,108 @@ vec2 faceUv() {
 void main() {
   vec3 color = v_color;
   vec2 uvw = faceUv();
+  float ns = clamp(u_textureNoise, 0.0, 1.0);
+  float distToCam = distance(v_worldPos, u_cameraPos);
+  float detailFade = 1.0 - smoothstep(10.0, 72.0, distToCam);
+  float nsNear = ns * detailFade;
 
-  vec3 cell = floor(v_worldPos * 3.0 + vec3(v_face * 0.11));
+  vec3 cell = floor(v_worldPos * 1.7 + vec3(v_face * 0.07));
   float texNoise = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-  float texFactor = mix(0.9, 1.08, texNoise);
+  float texFactor = mix(1.0 - 0.03 * nsNear, 1.0 + 0.03 * nsNear, texNoise);
   color *= texFactor;
-  float detail = noise2(uvw * 4.0);
-  color *= mix(0.91, 1.1, detail);
+  float detail = noise2(uvw * 2.25);
+  float macro = fbm2(uvw * 0.95 + vec2(v_material * 0.27, v_face * 0.19));
+  float micro = fbm2(uvw * 5.4 + vec2(v_material * 0.11, v_face * 0.23));
+  color *= mix(1.0 - 0.03 * nsNear, 1.0 + 0.03 * nsNear, detail);
+  color *= mix(1.0 - 0.04 * nsNear, 1.0 + 0.04 * nsNear, macro);
+  color *= mix(1.0 - 0.02 * nsNear, 1.0 + 0.02 * nsNear, micro);
+  vec2 edgeUv = abs(fract(uvw) - 0.5);
+  float edgeFade = smoothstep(0.44, 0.5, max(edgeUv.x, edgeUv.y));
+  color *= 1.0 - edgeFade * 0.035 * nsNear;
 
   if (v_material > -0.5) {
     if (isMat(1.0) > 0.5) {
       if (v_face < 0.5) {
-        float blades = step(0.62, fract(uvw.x * 2.2 + detail * 0.7)) * 0.07;
-        color *= 1.02 + blades;
+        float turf = noise2(uvw * 3.0 + vec2(17.0, 5.0));
+        color *= mix(1.0, mix(0.95, 1.04, turf), nsNear);
       } else if (v_face < 1.5) {
-        color *= 0.68;
+        color *= 0.72;
       } else {
-        float dirtBlend = smoothstep(0.15, 0.85, fract(v_worldPos.y * 0.95));
-        color = mix(color * 0.72, vec3(0.46, 0.34, 0.22), dirtBlend * 0.5);
+        float dirtBlend = smoothstep(0.2, 0.8, fract(v_worldPos.y * 0.8 + detail * 0.25));
+        color = mix(color, mix(color * 0.78, vec3(0.48, 0.36, 0.24), dirtBlend * 0.35), nsNear);
       }
     }
 
     if (isMat(16.0) > 0.5) {
-      float straw = sin(uvw.x * 6.0 + detail * 2.5) * 0.06;
-      color *= 0.94 + straw;
+      float straw = noise2(uvw * 3.6 + vec2(5.0, 14.0));
+      color *= mix(1.0, mix(0.94, 1.03, straw), nsNear);
     }
     if (isMat(2.0) > 0.5) {
-      float soil = noise2(uvw * 5.4);
-      color *= 0.84 + soil * 0.24;
+      float soil = noise2(uvw * 3.4 + vec2(3.0, 11.0));
+      color *= mix(1.0, mix(0.9, 1.04, soil), nsNear);
     }
     if (isMat(3.0) > 0.5 || isMat(9.0) > 0.5) {
-      float rock = noise2(uvw * 6.5);
-      color *= mix(0.8, 1.12, rock);
+      float rock = noise2(uvw * 3.8 + vec2(7.0, 19.0));
+      color *= mix(1.0, mix(0.9, 1.06, rock), nsNear);
     }
     if (isMat(4.0) > 0.5 || isMat(8.0) > 0.5) {
-      float grain = sin(uvw.y * 11.5 + detail * 5.0) * 0.07;
-      color *= 0.93 + grain;
+      float grain = noise2(uvw * 4.2 + vec2(2.0, 9.0));
+      color *= mix(1.0, mix(0.95, 1.04, grain), nsNear);
     }
     if (isMat(5.0) > 0.5) {
-      float leaf = noise2(uvw * 8.2);
-      color *= 0.8 + leaf * 0.32;
+      float leaf = noise2(uvw * 3.2 + vec2(13.0, 4.0));
+      color *= mix(1.0, mix(0.88, 1.08, leaf), nsNear);
     }
     if (isMat(6.0) > 0.5) {
-      float dune = noise2(uvw * 4.2);
-      color *= 0.9 + dune * 0.17;
+      float dune = noise2(uvw * 2.2 + vec2(8.0, 5.0));
+      color *= mix(1.0, mix(0.94, 1.03, dune), nsNear);
     }
     if (isMat(7.0) > 0.5) {
-      float wave = sin((uvw.x + uvw.y + u_cameraPos.x * 0.3) * 1.9) * 0.06;
-      color = mix(color, vec3(0.42, 0.63, 0.86), 0.3);
-      color *= 0.9 + wave;
+      float wave = sin((uvw.x + uvw.y + u_cameraPos.x * 0.15 + u_cameraPos.z * 0.12) * 1.7) * 0.035;
+      float caustic = fbm2(uvw * 3.4 + vec2(u_cameraPos.x, u_cameraPos.z) * 0.04);
+      vec3 viewDir = normalize(u_cameraPos - v_worldPos);
+      float fresnel = pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 2.2);
+      color = mix(color, vec3(0.44, 0.65, 0.88), 0.2 + 0.14 * nsNear);
+      color = mix(color, vec3(0.72, 0.88, 0.98), fresnel * (0.22 + 0.25 * nsNear));
+      color *= mix(1.0, 0.95 + wave + (caustic - 0.5) * 0.12, nsNear);
     }
     if (isMat(10.0) > 0.5) {
-      float shimmer = noise2(uvw * 9.3 + vec2(u_cameraPos.x, u_cameraPos.z) * 0.05);
-      color = mix(color, vec3(0.87, 0.95, 1.0), 0.38);
-      color *= 0.82 + shimmer * 0.34;
+      float shimmer = noise2(uvw * 4.8 + vec2(u_cameraPos.x, u_cameraPos.z) * 0.03);
+      color = mix(color, mix(color, vec3(0.88, 0.95, 1.0), 0.28), nsNear);
+      color *= mix(1.0, mix(0.93, 1.05, shimmer), nsNear);
     }
     if (isMat(11.0) > 0.5) {
-      color *= 1.35;
-      color += vec3(0.15, 0.1, 0.02);
+      color *= 1.18;
+      color += vec3(0.08, 0.05, 0.01);
     }
     if (isMat(12.0) > 0.5) {
-      float mortar = step(0.9, fract(uvw.x * 0.52)) + step(0.92, fract(uvw.y * 0.26));
-      color *= 0.92;
-      color -= mortar * 0.08;
+      float mortar = smoothstep(0.9, 1.0, fract(uvw.x * 0.45)) + smoothstep(0.9, 1.0, fract(uvw.y * 0.23));
+      color *= 0.95;
+      color -= mortar * 0.04;
     }
     if (isMat(13.0) > 0.5) {
-      color *= 1.08;
+      color *= 1.03;
     }
     if (isMat(14.0) > 0.5) {
-      color = mix(color, vec3(0.95, 0.98, 1.0), 0.3);
+      color = mix(color, vec3(0.95, 0.98, 1.0), 0.22);
     }
     if (isMat(15.0) > 0.5) {
-      float strata = step(0.84, fract(uvw.y * 0.8));
-      color *= 0.95 + strata * 0.1;
+      float strata = smoothstep(0.78, 1.0, fract(uvw.y * 0.56 + detail * 0.2));
+      color *= 0.97 + strata * 0.05;
     }
     if (isMat(17.0) > 0.5) {
-      float ribs = step(0.8, fract(uvw.x * 3.2));
-      color *= 0.9 + ribs * 0.13;
+      float ribs = smoothstep(0.84, 1.0, fract(uvw.x * 2.0));
+      color *= 0.95 + ribs * 0.06;
     }
   }
 
-  float dist = distance(v_worldPos, u_cameraPos);
-  float fog = clamp((dist - u_fogRange.x) / (u_fogRange.y - u_fogRange.x), 0.0, 1.0);
+  float daylight = clamp(u_daylight, 0.0, 1.0);
+  float luma = dot(color, vec3(0.299, 0.587, 0.114));
+  float sat = mix(0.92, 1.08, daylight);
+  color = mix(vec3(luma), color, sat);
+  color *= mix(0.62, 1.03, daylight);
+
+  float fog = clamp((distToCam - u_fogRange.x) / (u_fogRange.y - u_fogRange.x), 0.0, 1.0);
   color = mix(color, u_fogColor, fog);
 
   color = vec3(1.0) - exp(-color * u_exposure);
@@ -332,6 +366,148 @@ function appendHumanoid(verts, x, y, z, palette, stride, sway, bob) {
   appendCuboid(verts, x + 0.02 + sway, y + bob, z - 0.1, x + 0.13 + sway, y + bob + 0.58 - legLift, z + 0.1, palette);
 }
 
+function appendHostileHumanoid(verts, mob, stride, sway, bob) {
+  const x = mob.x;
+  const y = mob.y;
+  const z = mob.z;
+  const hpRatio = Math.max(0.25, Math.min(1, (mob.health ?? 10) / Math.max(1, mob.maxHealth ?? 10)));
+  const armSwing = Math.sin(stride + Math.PI * 0.5) * 0.09;
+  const legLift = Math.sin(stride) * 0.09;
+  const breathe = Math.sin(stride * 0.45 + (mob.id ?? 0) * 0.27) * 0.015;
+
+  const moveX = mob._dirX ?? 0;
+  const moveZ = mob._dirZ ?? 0;
+  const moveLen = Math.hypot(moveX, moveZ);
+  const dirX = moveLen > 1e-4 ? moveX / moveLen : 0;
+  const dirZ = moveLen > 1e-4 ? moveZ / moveLen : 0;
+  const faceOffsetX = dirX * 0.08;
+  const faceOffsetZ = dirZ * 0.08;
+
+  const skin = [0.42 * hpRatio, 0.78 * hpRatio, 0.46 * hpRatio];
+  const armor = mob.builder
+    ? [0.39 * hpRatio, 0.43 * hpRatio, 0.51 * hpRatio]
+    : [0.24 * hpRatio, 0.55 * hpRatio, 0.74 * hpRatio];
+  const tunic = mob.builder
+    ? [0.18 * hpRatio, 0.28 * hpRatio, 0.38 * hpRatio]
+    : [0.20 * hpRatio, 0.36 * hpRatio, 0.56 * hpRatio];
+  const pants = [0.24 * hpRatio, 0.31 * hpRatio, 0.6 * hpRatio];
+  const boots = [0.18 * hpRatio, 0.19 * hpRatio, 0.23 * hpRatio];
+
+  const bodyMinY = y + bob + 0.58 + breathe;
+  const bodyMaxY = y + bob + 1.24 + breathe;
+  appendCuboid(verts, x - 0.2 + sway, bodyMinY, z - 0.13, x + 0.2 + sway, bodyMaxY, z + 0.13, tunic);
+  appendCuboid(verts, x - 0.17 + sway, bodyMinY + 0.12, z - 0.12, x + 0.17 + sway, bodyMaxY - 0.08, z + 0.12, armor);
+  appendCuboid(verts, x - 0.2 + sway, bodyMinY + 0.02, z - 0.14, x + 0.2 + sway, bodyMinY + 0.08, z + 0.14, [
+    armor[0] * 0.78,
+    armor[1] * 0.78,
+    armor[2] * 0.78,
+  ]);
+
+  const headMinX = x - 0.17 + sway + faceOffsetX * 0.25;
+  const headMaxX = x + 0.17 + sway + faceOffsetX * 0.25;
+  const headMinZ = z - 0.17 + faceOffsetZ * 0.25;
+  const headMaxZ = z + 0.17 + faceOffsetZ * 0.25;
+  const headMinY = y + bob + 1.24 + breathe;
+  const headMaxY = y + bob + 1.62 + breathe;
+  appendCuboid(verts, headMinX, headMinY, headMinZ, headMaxX, headMaxY, headMaxZ, skin);
+  appendCuboid(verts, headMinX - 0.02, headMaxY - 0.1, headMinZ - 0.02, headMaxX + 0.02, headMaxY + 0.05, headMaxZ + 0.02, [
+    armor[0] * 0.86,
+    armor[1] * 0.88,
+    armor[2] * 0.92,
+  ]);
+
+  const eye = [0.07, 0.07, 0.09];
+  appendCuboid(verts, x - 0.12 + sway + faceOffsetX * 0.4, y + bob + 1.38, z + 0.15 + faceOffsetZ * 0.35, x - 0.07 + sway + faceOffsetX * 0.4, y + bob + 1.43, z + 0.2 + faceOffsetZ * 0.35, eye);
+  appendCuboid(verts, x + 0.07 + sway + faceOffsetX * 0.4, y + bob + 1.38, z + 0.15 + faceOffsetZ * 0.35, x + 0.12 + sway + faceOffsetX * 0.4, y + bob + 1.43, z + 0.2 + faceOffsetZ * 0.35, eye);
+  appendCuboid(verts, x - 0.045 + sway + faceOffsetX * 0.4, y + bob + 1.31, z + 0.16 + faceOffsetZ * 0.35, x + 0.045 + sway + faceOffsetX * 0.4, y + bob + 1.34, z + 0.2 + faceOffsetZ * 0.35, [
+    0.08,
+    0.17,
+    0.08,
+  ]);
+
+  const rightArmTopY = y + bob + 0.65 - armSwing + breathe * 0.6;
+  const rightArmMidY = y + bob + 0.95 - armSwing * 0.45 + breathe * 0.4;
+  const leftArmTopY = y + bob + 0.65 + armSwing + breathe * 0.6;
+  const leftArmMidY = y + bob + 0.95 + armSwing * 0.45 + breathe * 0.4;
+
+  appendCuboid(verts, x + 0.2 + sway, rightArmTopY, z - 0.1, x + 0.31 + sway, rightArmMidY, z + 0.1, tunic);
+  appendCuboid(verts, x + 0.21 + sway, rightArmMidY, z - 0.09, x + 0.3 + sway, y + bob + 1.16 - armSwing * 0.25, z + 0.09, armor);
+  appendCuboid(verts, x + 0.22 + sway, y + bob + 1.16 - armSwing * 0.25, z - 0.07, x + 0.29 + sway, y + bob + 1.22 - armSwing * 0.25, z + 0.07, skin);
+
+  appendCuboid(verts, x - 0.31 + sway, leftArmTopY, z - 0.1, x - 0.2 + sway, leftArmMidY, z + 0.1, tunic);
+  appendCuboid(verts, x - 0.3 + sway, leftArmMidY, z - 0.09, x - 0.21 + sway, y + bob + 1.16 + armSwing * 0.25, z + 0.09, armor);
+  appendCuboid(verts, x - 0.29 + sway, y + bob + 1.16 + armSwing * 0.25, z - 0.07, x - 0.22 + sway, y + bob + 1.22 + armSwing * 0.25, z + 0.07, skin);
+
+  appendCuboid(verts, x - 0.16 + sway, y + bob, z - 0.11, x - 0.03 + sway, y + bob + 0.6 + legLift, z + 0.11, pants);
+  appendCuboid(verts, x + 0.03 + sway, y + bob, z - 0.11, x + 0.16 + sway, y + bob + 0.6 - legLift, z + 0.11, pants);
+  appendCuboid(verts, x - 0.16 + sway, y + bob + 0.27, z - 0.1, x - 0.03 + sway, y + bob + 0.33, z + 0.1, [
+    pants[0] * 0.86,
+    pants[1] * 0.86,
+    pants[2] * 0.86,
+  ]);
+  appendCuboid(verts, x + 0.03 + sway, y + bob + 0.27, z - 0.1, x + 0.16 + sway, y + bob + 0.33, z + 0.1, [
+    pants[0] * 0.86,
+    pants[1] * 0.86,
+    pants[2] * 0.86,
+  ]);
+  appendCuboid(verts, x - 0.16 + sway, y + bob, z + 0.08, x - 0.03 + sway, y + bob + 0.1, z + 0.15, boots);
+  appendCuboid(verts, x + 0.03 + sway, y + bob, z + 0.08, x + 0.16 + sway, y + bob + 0.1, z + 0.15, boots);
+
+  const weaponPivotX = x + 0.285 + sway + dirX * 0.06;
+  const weaponPivotY = y + bob + 1.0 - armSwing * 0.45;
+  const weaponPivotZ = z + 0.015 + dirZ * 0.06;
+  const handle = [0.5 * hpRatio, 0.34 * hpRatio, 0.2 * hpRatio];
+  const metal = [0.78 * hpRatio, 0.82 * hpRatio, 0.92 * hpRatio];
+
+  if (mob.builder) {
+    appendCuboid(verts, weaponPivotX - 0.028, weaponPivotY - 0.22, weaponPivotZ - 0.028, weaponPivotX + 0.028, weaponPivotY + 0.22, weaponPivotZ + 0.028, handle);
+    appendCuboid(verts, weaponPivotX - 0.12, weaponPivotY + 0.16, weaponPivotZ - 0.05, weaponPivotX + 0.12, weaponPivotY + 0.26, weaponPivotZ + 0.05, metal);
+    appendCuboid(verts, weaponPivotX - 0.04, weaponPivotY + 0.16, weaponPivotZ - 0.12, weaponPivotX + 0.04, weaponPivotY + 0.26, weaponPivotZ + 0.12, [
+      metal[0] * 0.92,
+      metal[1] * 0.92,
+      metal[2] * 0.92,
+    ]);
+    appendCuboid(verts, x - 0.36 + sway, y + bob + 0.77 + armSwing * 0.25, z - 0.13, x - 0.21 + sway, y + bob + 1.04 + armSwing * 0.25, z + 0.13, [
+      0.34 * hpRatio,
+      0.39 * hpRatio,
+      0.47 * hpRatio,
+    ]);
+  } else {
+    appendCuboid(verts, weaponPivotX - 0.022, weaponPivotY - 0.18, weaponPivotZ - 0.022, weaponPivotX + 0.022, weaponPivotY + 0.22, weaponPivotZ + 0.022, handle);
+    appendCuboid(verts, weaponPivotX - 0.08, weaponPivotY + 0.04, weaponPivotZ - 0.038, weaponPivotX + 0.08, weaponPivotY + 0.1, weaponPivotZ + 0.038, [
+      0.66 * hpRatio,
+      0.53 * hpRatio,
+      0.28 * hpRatio,
+    ]);
+    appendCuboid(verts, weaponPivotX - 0.032, weaponPivotY + 0.1, weaponPivotZ - 0.032, weaponPivotX + 0.032, weaponPivotY + 0.42, weaponPivotZ + 0.032, metal);
+    appendCuboid(verts, weaponPivotX - 0.018, weaponPivotY + 0.42, weaponPivotZ - 0.018, weaponPivotX + 0.018, weaponPivotY + 0.52, weaponPivotZ + 0.018, [
+      metal[0] * 1.05,
+      metal[1] * 1.05,
+      metal[2] * 1.05,
+    ]);
+  }
+}
+
+function appendMobHealthBar(verts, mob, phase) {
+  const maxHp = Math.max(1, mob.maxHealth ?? 10);
+  const hp = Math.max(0, Math.min(maxHp, mob.health ?? maxHp));
+  const ratio = hp / maxHp;
+  const baseY = mob.y + (mob.category === "hostile" ? 1.84 : 1.46) + Math.sin(phase * 0.7) * 0.01;
+  const halfW = mob.category === "hostile" ? 0.27 : 0.23;
+  const depth = 0.022;
+  const h = 0.045;
+
+  appendCuboid(verts, mob.x - halfW, baseY, mob.z - depth, mob.x + halfW, baseY + h, mob.z + depth, [0.1, 0.1, 0.12]);
+
+  if (ratio <= 0) return;
+
+  const fillW = (halfW * 2 - 0.02) * ratio;
+  const startX = mob.x - halfW + 0.01;
+  const endX = startX + fillW;
+  const fillColor = [Math.min(1, 2 - ratio * 1.4), Math.max(0.15, 0.3 + ratio * 0.85), 0.2];
+  appendCuboid(verts, startX, baseY + 0.006, mob.z - depth + 0.004, endX, baseY + h - 0.006, mob.z + depth - 0.004, fillColor);
+}
+
 function appendQuadruped(verts, x, y, z, palette, stride, sway, bob, bodyHeight = 0.64, headScale = 0.2) {
   const step = Math.sin(stride) * 0.05;
   appendCuboid(verts, x - 0.27 + sway, y + bob + 0.36, z - 0.15, x + 0.27 + sway, y + bob + 0.36 + bodyHeight, z + 0.2, palette);
@@ -366,34 +542,50 @@ function appendMobBox(verts, mob, timeSec) {
     palette[1] = Math.min(1, palette[1] * 1.2 + 0.08);
     palette[2] = Math.min(1, palette[2] * 0.86 + 0.04);
   }
+  if (mob.tethered) {
+    palette[0] = Math.min(1, palette[0] * 0.82 + 0.06);
+    palette[1] = Math.min(1, palette[1] * 1.05 + 0.08);
+    palette[2] = Math.min(1, palette[2] * 1.22 + 0.16);
+  }
   const stepPhase = phase * (2.1 + stride * 1.8);
 
-  if (mob.kind === "villager" || mob.category === "hostile") {
+  if (mob.category === "hostile") {
+    appendHostileHumanoid(verts, mob, stepPhase, sway, bob);
+    appendMobHealthBar(verts, mob, phase);
+    return;
+  }
+
+  if (mob.kind === "villager") {
     appendHumanoid(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob);
+    appendMobHealthBar(verts, mob, phase);
     return;
   }
 
   if (mob.kind === "chicken") {
     appendQuadruped(verts, mob.x, mob.y + 0.02, mob.z, palette, stepPhase, sway, bob, 0.34, 0.14);
+    appendMobHealthBar(verts, mob, phase);
     return;
   }
 
   if (mob.kind === "sheep") {
     appendQuadruped(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob, 0.72, 0.18);
+    appendMobHealthBar(verts, mob, phase);
     return;
   }
 
   if (mob.kind === "cow") {
     appendQuadruped(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob, 0.68, 0.2);
+    appendMobHealthBar(verts, mob, phase);
     return;
   }
 
   appendQuadruped(verts, mob.x, mob.y, mob.z, palette, stepPhase, sway, bob, 0.6, 0.18);
+  appendMobHealthBar(verts, mob, phase);
 }
 
 export function createWebGLRenderer(canvas) {
   const gl = canvas.getContext("webgl", {
-    antialias: false,
+    antialias: true,
     alpha: false,
     depth: true,
     powerPreference: "high-performance",
@@ -416,8 +608,10 @@ export function createWebGLRenderer(canvas) {
   const uFogColor = gl.getUniformLocation(program, "u_fogColor");
   const uFogRange = gl.getUniformLocation(program, "u_fogRange");
   const uExposure = gl.getUniformLocation(program, "u_exposure");
+  const uDaylight = gl.getUniformLocation(program, "u_daylight");
   const uResolution = gl.getUniformLocation(program, "u_resolution");
   const uVignetteStrength = gl.getUniformLocation(program, "u_vignetteStrength");
+  const uTextureNoise = gl.getUniformLocation(program, "u_textureNoise");
 
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
@@ -430,10 +624,11 @@ export function createWebGLRenderer(canvas) {
   let projection = perspectiveMatrix(RENDER.fovDeg, 1, RENDER.near, RENDER.far);
   let worldMeta = null;
   const postFx = {
-    fogNear: 18,
-    fogFar: 130,
-    exposure: 1.32,
-    vignetteStrength: 1,
+    fogNear: 26,
+    fogFar: 170,
+    exposure: 1.08,
+    vignetteStrength: 0.18,
+    textureNoise: 0.14,
   };
 
   function chunkCoordsFromId(chunkId) {
@@ -462,6 +657,9 @@ export function createWebGLRenderer(canvas) {
     }
     if (Number.isFinite(options.vignetteStrength)) {
       postFx.vignetteStrength = Math.min(1, Math.max(0, options.vignetteStrength));
+    }
+    if (Number.isFinite(options.textureNoise)) {
+      postFx.textureNoise = Math.min(1, Math.max(0, options.textureNoise));
     }
   }
 
@@ -504,14 +702,23 @@ export function createWebGLRenderer(canvas) {
     for (const mob of mobs) {
       const prev = mobMotion.get(mob.id);
       let speed = 0;
+      let dirX = prev?.dirX ?? 0;
+      let dirZ = prev?.dirZ ?? 1;
       if (prev) {
         const dt = Math.max(0.001, nowSec - prev.t);
-        speed = Math.hypot(mob.x - prev.x, mob.z - prev.z) / dt;
+        const dx = mob.x - prev.x;
+        const dz = mob.z - prev.z;
+        const dist = Math.hypot(dx, dz);
+        speed = dist / dt;
+        if (dist > 1e-4) {
+          dirX = dx / dist;
+          dirZ = dz / dist;
+        }
       }
 
-      mobMotion.set(mob.id, { x: mob.x, z: mob.z, t: nowSec });
+      mobMotion.set(mob.id, { x: mob.x, z: mob.z, t: nowSec, dirX, dirZ });
       keepIds.add(mob.id);
-      nextList.push({ ...mob, _speed: speed });
+      nextList.push({ ...mob, _speed: speed, _dirX: dirX, _dirZ: dirZ });
     }
 
     for (const mobId of [...mobMotion.keys()]) {
@@ -539,6 +746,7 @@ export function createWebGLRenderer(canvas) {
 
   function render(camera) {
     const sky = skyColor(camera.dayTime, camera.biome ?? "plains");
+    const daylight = Math.max(0, Math.min(1, 0.5 + 0.5 * Math.sin((camera.dayTime ?? 0) * Math.PI * 2)));
     gl.clearColor(sky[0], sky[1], sky[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -550,8 +758,10 @@ export function createWebGLRenderer(canvas) {
     gl.uniform3f(uFogColor, sky[0], sky[1], sky[2]);
     gl.uniform2f(uFogRange, postFx.fogNear, postFx.fogFar);
     gl.uniform1f(uExposure, postFx.exposure);
+    gl.uniform1f(uDaylight, daylight);
     gl.uniform2f(uResolution, canvas.width, canvas.height);
     gl.uniform1f(uVignetteStrength, postFx.vignetteStrength);
+    gl.uniform1f(uTextureNoise, postFx.textureNoise);
 
     const view = viewMatrixFromCamera(camera.x, camera.y, camera.z, camera.yaw, camera.pitch);
     gl.uniformMatrix4fv(uView, false, view);

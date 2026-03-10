@@ -92,6 +92,7 @@ test("parseGameSettings keeps only valid fields", () => {
     fogNear: 22,
     fogFar: 160,
     vignetteStrength: 0.7,
+    textureNoise: 0.31,
     bad: "value",
     nested: { nope: true },
   });
@@ -104,5 +105,6 @@ test("parseGameSettings keeps only valid fields", () => {
     fogNear: 22,
     fogFar: 160,
     vignetteStrength: 0.7,
+    textureNoise: 0.31,
   });
 });

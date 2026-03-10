@@ -101,6 +101,7 @@ export function parseGameSettings(raw) {
     const fogNear = Number(parsed.fogNear);
     const fogFar = Number(parsed.fogFar);
     const vignetteStrength = Number(parsed.vignetteStrength);
+    const textureNoise = Number(parsed.textureNoise);
 
     if (Number.isFinite(mouseSensitivity)) out.mouseSensitivity = mouseSensitivity;
     if (typeof parsed.invertY === "boolean") out.invertY = parsed.invertY;
@@ -109,6 +110,7 @@ export function parseGameSettings(raw) {
     if (Number.isFinite(fogNear)) out.fogNear = fogNear;
     if (Number.isFinite(fogFar)) out.fogFar = fogFar;
     if (Number.isFinite(vignetteStrength)) out.vignetteStrength = vignetteStrength;
+    if (Number.isFinite(textureNoise)) out.textureNoise = textureNoise;
 
     return out;
   } catch {

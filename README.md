@@ -1,87 +1,98 @@
-# VoxelCraft Prototype
+# VoxelCraft (MVP)
 
-Minecraft-подобный прототип, Stage 2+:
+VoxelCraft - open-source Minecraft-подобный sandbox-прототип на JavaScript/WebGL.
 
-- Chunked world format
-- Chunk mesh rendering via WebGL
-- Greedy meshing for chunk surfaces
-- Authoritative simulation (worker mode + local fallback)
-- Modular inventory and crafting
-- Snapshot interpolation on client
-- Fall damage + health/respawn (authoritative server)
-- Oxygen/drowning + passive regeneration
-- Hostile mobs (authoritative spawn/chase/attack)
-- Animated mob rendering + HUD danger indicator (SAFE/CAUTION/DANGER)
-- Pixel-style shading (noise detail), квадратное солнце и облачный слой
-- Siege cycle: ночью мобы агрессивнее, днем пассивнее
-- Builder-мобы строят мини-замки и штурмовые рампы во время ночной осады
-- POI-локации на карте: замки, аванпосты и деревни
-- Пассивные мобы (свиньи/овцы/коровы/курицы/жители) с простым поведением
-- HUD в стиле Minecraft: сердца, сытость (stamina), XP-уровень и полоска опыта
-- Расширенный HUD: компас/координаты, круговой радар мобов/локаций и индикатор перезарядки удара
-- Небо день/ночь: солнце, луна и звездный слой
-- Биомы и материалы: равнины, пустыня, тайга, саванна + биомные версии деревень/замков
-- Процедурные материалы блоков в шейдере (псевдо-текстуры) + биомный тон неба/тумана
-- Инструменты в хотбаре (кирки/меч) и серверный прогресс ломания блока (держать ЛКМ)
-- Прочность инструментов (durability), износ при добыче/бою и выпадение лута с мобов
-- Морковь как предмет еды: кормление пассивных мобов (ПКМ) и режим следования за игроком
+Текущий статус: **MVP для публичной разработки на GitHub**.
 
-## Запуск
+## Что уже есть
+
+- Воксельный мир с чанками и greedy meshing.
+- Authoritative симуляция (server worker + локальный fallback).
+- Строительство/добыча блоков, серверная валидация действий.
+- Инвентарь, хотбар, крафт, инструменты и прочность.
+- День/ночь, биомы, базовые POI-локации (деревни/замки/аванпосты).
+- Враждебные и пассивные мобы.
+- Бой, урон, HP, air (удушье под водой), respawn.
+- HUD (HP/stamina/XP, target info, enemy HP, compass, radar).
+- Настройки управления и графики.
+- Тесты и базовый бенчмарк.
+
+## Быстрый старт
+
+Требования:
+
+- Node.js 20+
+- npm 10+
+- Python 3 (для локального статического сервера)
+
+Запуск:
 
 ```bash
-cd /opt/myproject/minecraft-clone
+npm install
 npm run start
 ```
 
-Открыть в браузере:
+Открыть в браузере: `http://localhost:4173`
 
-- `http://localhost:4173`
+Если после обновлений видишь старый UI/логику, сделай hard refresh: `Ctrl+Shift+R`.
 
 ## Управление
 
 - `W/A/S/D` - движение
-- `Space` - прыжок
-- `Shift` - бег
-- ЛКМ - ломать блок
-- ЛКМ по мобу в прицеле - атака моба (урон зависит от выбранного инструмента)
-- ПКМ - ставить блок
-- ПКМ с морковью в руке - покормить животное в прицеле, чтобы оно следовало за игроком
-- Хотбар содержит инструменты + строительные блоки
-- Строй 2-блочные стены и ямы: мобы теперь блокируются рельефом
-- HUD показывает ближайшую локацию (замок/аванпост)
-- `M` - включить/скрыть радар
-- `1..8` - выбор слота хотбара
-- `Z` - крафт: доски из дерева
-- `X` - крафт: камень из земли
-- `C` - крафт: песок из камня
-- `V` - крафт: стекло из песка
-- `B` - крафт: факелы из дерева
-- `N` - крафт: песчаник из песка
-- `G` - крафт: деревянная кирка
-- `H` - крафт: каменная кирка
-- `J` - крафт: деревянный меч
-- `K` - крафт: пучок моркови
+- `Space` - прыжок, а в воде всплытие
+- `Shift` - бег, а в воде ныряние
+- `ЛКМ` - ломать блок / бить моба
+- `ПКМ` - ставить блок / кормить / привязывать (в зависимости от предмета)
+- `1..9` - слот хотбара
+- `Z X C V B N G H J K L` - быстрый крафт
+- `O` / `Esc` - настройки
+- `M` - радар on/off
+- `F1` - compact HUD
+- `F2` - clean HUD
+
+Подробно по механикам: [User Guide](./docs/user-guide.md)
+
+## Документация
+
+Для игроков:
+
+- [User Guide](./docs/user-guide.md)
+
+Для разработчиков:
+
+- [Developer Guide](./docs/developer-guide.md)
+- [Architecture Overview](./docs/architecture-overview.md)
+- [Stage 1 Architecture](./docs/stage-1-architecture.md)
+- [Stage 2 Architecture](./docs/stage-2-architecture.md)
+- [MVP Roadmap](./docs/roadmap.md)
 
 ## Скрипты
 
-- `npm run start` - статический сервер
-- `npm run test` - unit/integration тесты
-- `npm run bench` - бенч генерации/мешинга/raycast/server tick
+- `npm run start` - запуск локального сервера
+- `npm run serve` - alias для запуска
+- `npm run test` - автотесты (`node:test`)
+- `npm run bench` - синтетический бенч генерации/мешинга/тика
 
-## Структура
+## Open-source процесс
 
-- `src/game/constants.js` - игровые константы
-- `src/game/world.js` - chunk data format, генерация, меши чанков
-- `src/game/raycast.js` - DDA raycast
-- `src/game/webglRenderer.js` - WebGL renderer
-- `src/game/serverConnection.js` - worker/local transport layer
-- `src/game/storage.js` - persistence helpers
-- `src/game/game.js` - клиентский runtime
-- `src/server/simulation.js` - authoritative simulation
-- `src/server/serverWorker.js` - worker runtime
-- `src/server/inventory.js` - inventory model
-- `src/server/crafting.js` - crafting recipes
-- `tests/*` - тесты
-- `scripts/bench-world.mjs` - бенчмарки
-- `docs/stage-1-architecture.md` - архитектура stage 1
-- `docs/stage-2-architecture.md` - архитектура stage 2
+- Лицензия: [MIT](./LICENSE)
+- Как контрибьютить: [CONTRIBUTING](./CONTRIBUTING.md)
+- Code of Conduct: [CODE_OF_CONDUCT](./CODE_OF_CONDUCT.md)
+- Безопасность: [SECURITY](./SECURITY.md)
+- История изменений: [CHANGELOG](./CHANGELOG.md)
+
+## MVP ограничения
+
+- Нет полноценного сетевого мультиплеера между отдельными клиентами/хостами.
+- AI мобов и pathfinding упрощены.
+- Нет продвинутого освещения (torch-light propagation, GI).
+- Крафт и контент ограничены текущим набором рецептов/блоков/сущностей.
+
+## План ближайших этапов
+
+- Сетевой мультиплеер (authoritative dedicated server).
+- Репликация снапшотов с оптимизацией трафика.
+- Улучшение pathfinding и боевого AI.
+- Расширение контента (новые блоки, мобы, рецепты, структуры).
+- Более глубинная графика (мягкие тени, лучшее освещение, постэффекты).
+
